@@ -150,6 +150,8 @@ def test_realtime_form_preserves_partial_update_fields():
     form = scope['RealtimeConfigForm']
     assert form.model_validate({'ENGINE': 'azure'}).model_dump(exclude_unset=True) == {'PROVIDER': 'azure'}
     assert form.model_validate({'ENGINE': 'azure', 'PROVIDER': 'openrouter'}).PROVIDER == 'openrouter'
+    # The GPT-Live settings UI sends no transcription model.
+    assert form.model_validate({'PROVIDER': 'azure_live', 'TRANSCRIPTION_MODEL': ''}).TRANSCRIPTION_MODEL == ''
     assert form.model_validate({'INPUT_PARAMS': {'noise_reduction': {'type': 'near_field'}}}).model_dump(exclude_unset=True) == {
         'INPUT_PARAMS': {'noise_reduction': {'type': 'near_field'}},
     }

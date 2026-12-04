@@ -308,7 +308,8 @@ class RealtimeConfigForm(BaseModel):
     OPENAI_API_KEY: str = ''
     MODEL: str = Field(default='gpt-realtime-2.1-mini', min_length=1, max_length=200)
     VOICE: str = Field(default='marin', min_length=1, max_length=200)
-    TRANSCRIPTION_MODEL: str = Field(default='gpt-transcribe', min_length=1, max_length=200)
+    # Empty is valid for GPT-Live; the call-time check enforces it for other providers.
+    TRANSCRIPTION_MODEL: str = Field(default='gpt-transcribe', max_length=200)
     INPUT_PARAMS: Optional[dict] = None
     REALTIME_CALL_PROMPT_TEMPLATE: Optional[str] = None
 
