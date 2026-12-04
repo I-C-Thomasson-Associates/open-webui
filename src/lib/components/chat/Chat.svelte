@@ -174,6 +174,7 @@
 		parseModelViewerRef,
 		sendModelViewerCommand
 	} from '$lib/ext/modelViewer';
+	import { applyOutletMessage } from '$lib/ext/outlet-sync';
 	import EventConfirmDialog from '../common/ConfirmDialog.svelte';
 	import ElicitationDialog from './ElicitationDialog.svelte';
 	import DeleteConfirmDialog from '../common/ConfirmDialog.svelte';
@@ -2087,14 +2088,8 @@
 					const outletMessages = data.messages ?? [];
 					for (const msg of outletMessages) {
 						if (msg?.id && history.messages[msg.id]) {
-							const existing = history.messages[msg.id];
-							if (existing.content !== msg.content) {
-								history.messages[msg.id] = {
-									...existing,
-									originalContent: existing.content,
-									...msg
-								};
-							}
+							const updated = applyOutletMessage(history.messages[msg.id], msg);
+							if (updated) history.messages[msg.id] = updated;
 						}
 					}
 					history = history;

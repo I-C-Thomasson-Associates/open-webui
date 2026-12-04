@@ -32,6 +32,7 @@ from open_webui.config import (
 from open_webui.constants import TASKS
 from open_webui.ext.tool_result_files import handle_tool_result_attachment
 from open_webui.ext.model_viewer import model_viewer_event
+from open_webui.ext.outlet_message_sync import outlet_message_update
 from open_webui.env import (
     BYPASS_MODEL_ACCESS_CONTROL,
     CHAT_RESPONSE_MAX_TOOL_CALL_ITERATIONS,
@@ -4199,10 +4200,7 @@ async def outlet_filter_handler(ctx):
                             'output'
                         )
                         if content_changed or output_changed:
-                            message_update = {
-                                'originalContent': original_content,
-                                **({'output': message['output']} if output_changed else {}),
-                            }
+                            message_update = outlet_message_update(message, output_changed)
                             if content_changed:
                                 message_update['content'] = message_content or ''
                             await Chats.upsert_message_to_chat_by_id_and_message_id(

@@ -1474,6 +1474,23 @@ After upstream merges, revalidate that `Select.svelte` still delegates to `selec
 
 ---
 
+### 33. Outlet Filters Can Remove Data From Saved Chats
+
+**Status:** Local changes, not committed or deployed. Not tested in a live browser.
+
+**Why:** the `sobe-ai-tools` filters Secret Redaction and Tool Screenshot Cleanup rewrite the finished turn in `outlet`. Upstream kept the pre-filter text in `originalContent` (backend and frontend), which would store each secret beside its `[REDACTED]` version. The frontend also ignored outlet changes that touched only `output`, so deleted screenshots stayed in the open chat and a later full-chat save could write their links back.
+
+**Changes:** logic lives in fork-owned files; upstream files only import and call it.
+
+- `backend/open_webui/ext/outlet_message_sync.py` `outlet_message_update` (+ `test_outlet_message_sync.py`): message update without `originalContent`. Called from `utils/middleware.py` `outlet_filter_handler` (1 import, 1 changed line).
+- `src/lib/ext/outlet-sync.ts` `applyOutletMessage` (+ `outlet-sync.test.ts`): applies the message when `content` or `output` changed, without `originalContent`. Called from `src/lib/components/chat/Chat.svelte` `chat:outlet` branch (1 import, 2 changed lines).
+
+Nothing in the codebase reads `originalContent` (only the edit/action paths write it), so no feature changes. Messages changed by outlet filters before this patch keep their old `originalContent`.
+
+**Upstream Sync Checks:** `outlet_filter_handler` message update and the `chat:outlet` handler still have the same shape; nothing upstream started reading `originalContent`.
+
+---
+
 ## Deployment Notes
 
 ### Required Configuration
