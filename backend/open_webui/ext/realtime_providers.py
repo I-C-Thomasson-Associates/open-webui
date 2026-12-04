@@ -1,6 +1,6 @@
 """Authorized upstream connection factory for realtime voice providers."""
 
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 _OPENAI_HOST = 'api.openai.com'
 _OPENROUTER_HOST = 'openrouter.ai'
@@ -30,7 +30,7 @@ def validate_base_url(engine: str, base_url: str):
         raise ValueError('Invalid Realtime provider URL')
     if engine == 'openrouter' and _host_is(host, _OPENAI_HOST):
         raise ValueError('OpenRouter engine cannot use the OpenAI endpoint')
-    if engine in {'openai', 'azure'} and _host_is(host, _OPENROUTER_HOST):
+    if engine in {'openai', 'azure', 'azure_live'} and _host_is(host, _OPENROUTER_HOST):
         raise ValueError(f'{engine} engine cannot use the OpenRouter endpoint')
     return url
 
@@ -48,3 +48,24 @@ def connect_openrouter(config, session, *, ssl):
     from open_webui.ext.realtime_openrouter import OpenRouterRealtimeAdapter
 
     return OpenRouterRealtimeAdapter(session=session, base_url=base_url, key=key, model=model, ssl=ssl)
+
+
+def connect_azure_live(config, session, *, ssl):
+    """GPT-Live on Azure AI Foundry; the adapter connects when the session is configured."""
+    if config.get('audio.realtime.auth_type', 'api_key') != 'api_key':
+        raise ValueError('GPT-Live requires API key authentication')
+    url = validate_base_url('azure_live', config.get('audio.realtime.openai.api_base_url') or '')
+    key = config.get('audio.realtime.openai.api_key')
+    model = config.get('audio.realtime.model')
+    if not key or not model:
+        raise ValueError('Configure the Realtime API key and model')
+    scheme = 'wss' if url.scheme == 'https' else 'ws'
+    ws_url = urlunsplit((scheme, url.netloc, url.path.rstrip('/') + '/live/sessions', '', ''))
+    from open_webui.ext.realtime_azure_live import AzureLiveRealtimeAdapter
+
+    return AzureLiveRealtimeAdapter(session=session, url=ws_url, key=key, model=model, ssl=ssl)
+
+
+# Providers whose transport lives in this extension, and those with built-in transcription.
+EXT_PROVIDERS = {'openrouter': connect_openrouter, 'azure_live': connect_azure_live}
+NO_TRANSCRIPTION_PROVIDERS = {'azure_live'}

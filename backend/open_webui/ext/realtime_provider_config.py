@@ -3,8 +3,8 @@
 import os
 from typing import Literal
 
-RealtimeProvider = Literal['openai', 'azure', 'openrouter']
-REALTIME_PROVIDERS = ('openai', 'azure', 'openrouter')
+RealtimeProvider = Literal['openai', 'azure', 'openrouter', 'azure_live']
+REALTIME_PROVIDERS = ('openai', 'azure', 'openrouter', 'azure_live')
 
 
 def provider_from_env() -> str:

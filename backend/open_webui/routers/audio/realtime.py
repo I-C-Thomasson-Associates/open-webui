@@ -12,7 +12,7 @@ from fastapi.security import HTTPAuthorizationCredentials
 from open_webui.utils.machines import machine_id_of
 from open_webui.config import BYPASS_ADMIN_ACCESS_CONTROL, DEFAULT_REALTIME_CALL_PROMPT_TEMPLATE
 from open_webui.env import AIOHTTP_CLIENT_SESSION_SSL, BYPASS_MODEL_ACCESS_CONTROL, ENABLE_FORWARD_USER_INFO_HEADERS
-from open_webui.ext.realtime_providers import connect_openrouter, validate_base_url
+from open_webui.ext.realtime_providers import EXT_PROVIDERS, NO_TRANSCRIPTION_PROVIDERS, validate_base_url
 from open_webui.models.chats import Chats
 from open_webui.models.config import Config
 from open_webui.models.models import Models, ModelVoice
@@ -445,13 +445,18 @@ async def realtime_call(ws: WebSocket):
         override = ModelVoice.model_validate((model_info.meta.model_dump().get('voice') if model_info else None) or {})
         voice_model = config.get('audio.realtime.model')
         voice = override.voice or config.get('audio.realtime.voice')
-        if not voice_model or not voice or not config.get('audio.realtime.transcription_model'):
+        provider = config.get('audio.realtime.provider')
+        if (
+            not voice_model
+            or not voice
+            or not (config.get('audio.realtime.transcription_model') or provider in NO_TRANSCRIPTION_PROVIDERS)
+        ):
             raise ValueError('Configure the Realtime model, voice, and transcription model')
         async with asyncio.timeout(30):
             async with asyncio.timeout(15):
                 session = await get_session()
-                if config.get('audio.realtime.provider') == 'openrouter':
-                    upstream = connect_openrouter(config, session, ssl=AIOHTTP_CLIENT_SESSION_SSL)
+                if provider in EXT_PROVIDERS:
+                    upstream = EXT_PROVIDERS[provider](config, session, ssl=AIOHTTP_CLIENT_SESSION_SSL)
                 else:
                     ws_url, headers = await _get_realtime_connection(config)
                     if ENABLE_FORWARD_USER_INFO_HEADERS:

@@ -1,5 +1,5 @@
 <script context="module" lang="ts">
-	export type RealtimeEngine = 'openai' | 'azure' | 'openrouter';
+	export type RealtimeEngine = 'openai' | 'azure' | 'openrouter' | 'azure_live';
 
 	export type RealtimeSettings = {
 		ENABLED?: boolean;
@@ -33,11 +33,13 @@
 			model: 'openai/gpt-4o-audio-preview',
 			voice: 'alloy',
 			transcription: 'google/gemini-2.5-flash'
-		}
+		},
+		// GPT-Live transcribes speech itself, so no transcription model is needed.
+		azure_live: { base: '', model: 'gpt-live-1', voice: 'marin', transcription: '' }
 	};
 
 	export const normalizeEngine = (engine: unknown): RealtimeEngine =>
-		engine === 'azure' || engine === 'openrouter' ? engine : 'openai';
+		engine === 'azure' || engine === 'openrouter' || engine === 'azure_live' ? engine : 'openai';
 
 	export const providerFor = (settings: { PROVIDER?: unknown; ENGINE?: unknown }): RealtimeEngine =>
 		normalizeEngine(settings.PROVIDER !== undefined ? settings.PROVIDER : settings.ENGINE);
@@ -88,13 +90,13 @@
 	};
 
 	$: baseLabel =
-		engine === 'azure'
+		engine === 'azure' || engine === 'azure_live'
 			? $i18n.t('Azure OpenAI base URL')
 			: engine === 'openrouter'
 				? $i18n.t('OpenRouter base URL')
 				: $i18n.t('OpenAI API Base URL');
 	$: modelLabel =
-		engine === 'azure'
+		engine === 'azure' || engine === 'azure_live'
 			? $i18n.t('Azure model deployment')
 			: engine === 'openrouter'
 				? $i18n.t('Audio output model')
@@ -115,12 +117,19 @@
 		<option value="openai">{$i18n.t('OpenAI Realtime')}</option>
 		<option value="azure">{$i18n.t('Azure OpenAI Realtime')}</option>
 		<option value="openrouter">{$i18n.t('OpenRouter (turn-based)')}</option>
+		<option value="azure_live">{$i18n.t('GPT-Live (Azure AI Foundry)')}</option>
 	</SettingsSelect>
 </AdminSettingField>
 
 {#if engine === 'azure'}
 	<p class="text-[0.6875rem] text-gray-400 dark:text-gray-600">
 		{$i18n.t('settings.audio.realtime.azureUrlHelp')}
+	</p>
+{:else if engine === 'azure_live'}
+	<p class="text-[0.6875rem] text-gray-400 dark:text-gray-600">
+		{$i18n.t(
+			'GPT-Live listens and speaks at the same time and decides when to reply; requests still go to the selected chat model. Use the Foundry resource base URL ending in /openai/v1 and the GPT-Live deployment name. API key only; no avatar gestures. Long answers are summarised aloud and shown in chat.'
+		)}
 	</p>
 {:else if engine === 'openrouter'}
 	<p class="text-[0.6875rem] text-gray-400 dark:text-gray-600">
@@ -149,7 +158,11 @@
 			id="realtime-base-url"
 			class={inputClass}
 			bind:value={realtime.OPENAI_API_BASE_URL}
-			placeholder={engine === 'azure' ? 'https://resource.openai.azure.com/openai/v1' : preset.base}
+			placeholder={engine === 'azure'
+				? 'https://resource.openai.azure.com/openai/v1'
+				: engine === 'azure_live'
+					? 'https://resource.cognitiveservices.azure.com/openai/v1'
+					: preset.base}
 		/>
 	</AdminSettingField>
 	{#if realtime.AUTH_TYPE !== 'microsoft_entra_id'}
@@ -181,14 +194,16 @@
 		/>
 	</AdminSettingField>
 </div>
-<AdminSettingField label={transcriptionLabel} forId="realtime-transcription-model">
-	<input
-		id="realtime-transcription-model"
-		class={inputClass}
-		bind:value={realtime.TRANSCRIPTION_MODEL}
-		placeholder={preset.transcription}
-	/>
-</AdminSettingField>
+{#if engine !== 'azure_live'}
+	<AdminSettingField label={transcriptionLabel} forId="realtime-transcription-model">
+		<input
+			id="realtime-transcription-model"
+			class={inputClass}
+			bind:value={realtime.TRANSCRIPTION_MODEL}
+			placeholder={preset.transcription}
+		/>
+	</AdminSettingField>
+{/if}
 <AdminSettingField
 	label={$i18n.t('Prompt Template')}
 	description={engine === 'openrouter'

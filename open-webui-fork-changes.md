@@ -1489,6 +1489,26 @@ Nothing in the codebase reads `originalContent` (only the edit/action paths writ
 
 **Upstream Sync Checks:** `outlet_filter_handler` message update and the `chat:outlet` handler still have the same shape; nothing upstream started reading `originalContent`.
 
+### 34. GPT-Live Voice Provider (Azure AI Foundry)
+
+**Status:** Committed on `jp_dev`, not deployed. Tested offline, with an adapter-level run against Foundry `gpt-live-1` using recorded speech, and in a local browser call with a real microphone against Foundry `gpt-live-1`.
+
+**Why:** GPT-Live uses a different API (`/openai/v1/live/sessions`, client delegation, continuous full-duplex audio) and does not work with the Realtime provider.
+
+**Changes:** a new provider `azure_live` ("GPT-Live (Azure AI Foundry)"). Its adapter presents GPT-Live as the Realtime connection the core expects, like the OpenRouter adapter (item 28), so voice calls still go to the selected chat model with the usual approvals and history.
+
+- `backend/open_webui/ext/realtime_azure_live.py` (+ `test_realtime_azure_live.py`): the adapter. It ends user turns at model actions, marks spoken replies by output audio level, turns each delegation into one `generate_chat_completion` call, returns chat results as context (answers over 8,000 characters are replaced by a "ready in chat" notice, as with OpenRouter), puts chat history in the session instructions at startup and appends later chat changes, and keeps GPT-Live's input timeline running with silence while muted. The module docstring lists the timing rules and limits.
+- `backend/open_webui/ext/realtime_providers.py`: `connect_azure_live`, plus `EXT_PROVIDERS` and `NO_TRANSCRIPTION_PROVIDERS`. `realtime_provider_config.py`: provider name added.
+- `backend/open_webui/routers/audio/realtime.py`: extension providers are dispatched from `EXT_PROVIDERS` instead of a hard-coded OpenRouter branch; GPT-Live needs no transcription model (2 changed blocks).
+- `src/lib/ext/RealtimeProviderSettings.svelte` (+ test): provider option, help text, defaults (`gpt-live-1`, `marin`; Foundry has no 1.1 yet), no transcription or Entra fields. `src/lib/apis/audio/index.ts`: provider type.
+- `src/lib/utils/realtime.ts`: a finished transcript marked `interrupt: false` does not stop playback (1 changed line). GPT-Live handles barge-in itself; other providers never send the flag.
+
+**Configuration:** provider GPT-Live, base URL `https://<resource>.cognitiveservices.azure.com/openai/v1`, the Foundry API key, the GPT-Live deployment name as the model, and a GPT-Live voice. API key only.
+
+**Known limits:** no avatar gestures. Session instructions and voice are fixed once the call starts; a voice-setting change needs a new call. Turn boundaries come from transcripts that lag the words, so a reply the model starts over the user's sentence can split that sentence into two chat messages. Brief non-speech audio can create empty replies. Output is paced in real time with a 300 ms lead, so heavy network jitter can cause short gaps.
+
+**Upstream Sync Checks:** the `CallProtocol` events and client commands the adapter emulates are unchanged; the router's extension-provider dispatch and transcription check are still in place; the `completed` handler in `realtime.ts` still checks `interrupt`.
+
 ---
 
 ## Deployment Notes
@@ -1550,4 +1570,5 @@ After merging a newer upstream version, verify:
 - Current dependency manifests still include `azure-keyvault-secrets`.
 - Docker workflow triggers and image variants remain appropriate for the deployment branch.
 - The Model viewer tab (item 32) still gets its token only through `/api/v1/ext/model-viewer/token`, and tool results/tab state carry no token.
+- The GPT-Live provider (item 34) is still dispatched through `EXT_PROVIDERS`, skips the transcription-model check, and `realtime.ts` still honours `interrupt: false` on finished transcripts.
 - Chat exceptions retain traceback/chat/model diagnostics and a nonempty fallback (item 30); terminal `/skills` listing failures remain best-effort without swallowing cancellation or changing actual terminal tool failure handling (item 31).

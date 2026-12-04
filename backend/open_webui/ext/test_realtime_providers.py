@@ -9,7 +9,7 @@ from urllib.parse import urlencode, urlunsplit
 import pytest
 
 from open_webui.ext import realtime_provider_config as cfg
-from open_webui.ext.realtime_providers import connect_openrouter, validate_base_url
+from open_webui.ext.realtime_providers import EXT_PROVIDERS, connect_azure_live, connect_openrouter, validate_base_url
 
 
 def native_connection(config, token=lambda: 'TOKEN'):
@@ -91,6 +91,27 @@ def test_openrouter_lazy_adapter(monkeypatch):
     data['audio.realtime.openai.api_key'] = ''
     with pytest.raises(ValueError, match='Configure'):
         connect_openrouter(data, session, ssl='SSL')
+
+
+def test_azure_live_lazy_adapter(monkeypatch):
+    import sys
+    monkeypatch.setitem(sys.modules, 'open_webui.ext.realtime_azure_live', SimpleNamespace(
+        AzureLiveRealtimeAdapter=lambda **kwargs: kwargs,
+    ))
+    session = object()
+    out = connect_azure_live(settings('azure_live', base='https://r.example/openai/v1/'), session, ssl='SSL')
+    assert out == {
+        'session': session, 'url': 'wss://r.example/openai/v1/live/sessions', 'key': 'KEY', 'model': 'gpt rt', 'ssl': 'SSL'
+    }
+    assert EXT_PROVIDERS['azure_live'] is connect_azure_live
+    with pytest.raises(ValueError, match='API key authentication'):
+        connect_azure_live(settings('azure_live', 'microsoft_entra_id'), session, ssl='SSL')
+    with pytest.raises(ValueError):
+        connect_azure_live(settings('azure_live', base='https://openrouter.ai/api/v1'), session, ssl='SSL')
+    data = settings('azure_live')
+    data['audio.realtime.model'] = ''
+    with pytest.raises(ValueError, match='Configure'):
+        connect_azure_live(data, session, ssl='SSL')
 
 
 def test_env_precedence(monkeypatch):

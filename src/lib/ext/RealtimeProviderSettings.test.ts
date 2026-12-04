@@ -39,6 +39,7 @@ describe('RealtimeProviderSettings', () => {
 		expect(normalizeEngine('bogus')).toBe('openai');
 		expect(normalizeEngine('azure')).toBe('azure');
 		expect(normalizeEngine('openrouter')).toBe('openrouter');
+		expect(normalizeEngine('azure_live')).toBe('azure_live');
 	});
 
 	it('rendering preserves loaded custom fields (no reset)', () => {
@@ -58,7 +59,7 @@ describe('RealtimeProviderSettings', () => {
 	});
 
 	it('engine change always clears the API key', () => {
-		for (const e of ['openai', 'azure', 'openrouter']) {
+		for (const e of ['openai', 'azure', 'openrouter', 'azure_live']) {
 			expect(applyEngine(custom, e).OPENAI_API_KEY).toBe('');
 		}
 	});
@@ -95,6 +96,23 @@ describe('RealtimeProviderSettings', () => {
 		expect(html({ ...custom, PROVIDER: 'azure', OPENAI_API_BASE_URL: '' })).toContain(
 			'https://resource.openai.azure.com/openai/v1'
 		);
+	});
+
+	it('GPT-Live uses the deployment name, API key only and no transcription model', () => {
+		expect(applyEngine(custom, 'azure_live')).toMatchObject({
+			PROVIDER: 'azure_live',
+			AUTH_TYPE: 'api_key',
+			OPENAI_API_BASE_URL: '',
+			MODEL: 'gpt-live-1',
+			VOICE: 'marin',
+			TRANSCRIPTION_MODEL: ''
+		});
+		const out = html({ ...custom, PROVIDER: 'azure_live', OPENAI_API_BASE_URL: '' });
+		expect(out).toContain('GPT-Live listens and speaks at the same time');
+		expect(out).toContain('https://resource.cognitiveservices.azure.com/openai/v1');
+		expect(out).toContain('Azure model deployment');
+		expect(out).not.toContain('realtime-transcription-model');
+		expect(out).not.toContain('realtime-auth-type');
 	});
 
 	it('provider select is labelled and only a change event applies presets', () => {

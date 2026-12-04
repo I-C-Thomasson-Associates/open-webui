@@ -383,7 +383,8 @@ export class RealtimeCall {
 			if (this.inputs.has(event.item_id)) return;
 			const failed = type === 'conversation.item.input_audio_transcription.failed';
 			const text = failed ? '' : event.transcript?.trim();
-			if (text) this.stopSpeaking();
+			// Providers with native barge-in mark transcripts that must not stop playback.
+			if (text && event.interrupt !== false) this.stopSpeaking();
 			if (!this.receivingSpeech) this.audio?.port.postMessage({ type: 'pause', paused: false });
 			if (!text) {
 				// Empty VAD segments are not requests and must not produce assistant replies.
