@@ -580,6 +580,22 @@ async def test_template_connection_discovers_directly_with_floor_and_trusted_hea
 
 
 @pytest.mark.asyncio
+async def test_live_mcp_clients_in_metadata_do_not_break_machine_tools(monkeypatch):
+    # v0.14 stores live MCP clients (holding async generators) in metadata; they can't be deep-copied.
+    async def stream():
+        yield b''
+
+    subject = _load(monkeypatch)
+    subject.config.get.return_value = [_connection()]
+    subject.fetch.return_value = Result(_openapi())
+    metadata = {'chat_id': 'saved', 'mcp_clients': {'server': SimpleNamespace(stream=stream())}}
+    tools, _ = await subject.g['get_machine_tools'](_tool_request(), 'terminal-a', SimpleNamespace(id='u'), {'__metadata__': metadata})
+    metadata['chat_id'] = 'temporary:redirect'
+    await tools['run_command']['callable']()
+    assert subject.g['execute_tool_server'].await_args.kwargs['headers']['X-Session-Id'] == 'saved'
+
+
+@pytest.mark.asyncio
 async def test_template_endpoint_change_fails_closed_before_sending_credentials(monkeypatch):
     # A template has no fingerprint: fresh credentials must never go to the endpoint discovered earlier.
     subject = _load(monkeypatch)

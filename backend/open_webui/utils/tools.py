@@ -1770,7 +1770,8 @@ async def get_machine_tools(
 
     # Pin the selected context for this turn; caller metadata must not redirect
     # already constructed tools to a different runtime.
-    metadata = copy.deepcopy(extra_params.get('__metadata__') or {})
+    # mcp_clients holds live connections (async generators); they can't be copied and aren't routing context.
+    metadata = copy.deepcopy({k: v for k, v in (extra_params.get('__metadata__') or {}).items() if k != 'mcp_clients'})
     # Chat/terminal authorization (fork item 25) happens here, before any upstream request.
     connection = await find_machine_connection(user, machine_id, metadata, request=request)
     if connection is None:
