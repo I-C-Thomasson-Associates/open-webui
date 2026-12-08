@@ -116,6 +116,8 @@ def _load(monkeypatch):
         # Tether: without a live device the user's connections are the admin Config list.
         'get_machine_connections': AsyncMock(side_effect=lambda user: config.get.return_value),
         'get_tool_server_data': AsyncMock(),
+        # v0.14: unsaved chat IDs never get background run_command delivery.
+        'is_saved_chat_id': lambda chat_id: False,
     }
     module = ast.Module(body=nodes, type_ignores=[])
     exec(compile(ast.fix_missing_locations(module), str(TOOLS), 'exec'), globals_)
@@ -137,6 +139,9 @@ def _load(monkeypatch):
     # Same contract as the real helper: only trusted connection context becomes headers.
     authorizer.machine_headers = lambda connection: connection.get('_headers', {})
     monkeypatch.setitem(sys.modules, 'open_webui.utils.machines', authorizer)
+    tunnel = types.ModuleType('open_webui.utils.machines.tunnel')
+    tunnel.get_tunnel = AsyncMock()
+    monkeypatch.setitem(sys.modules, 'open_webui.utils.machines.tunnel', tunnel)
     globals_['_terminal_discovery_cache'] = lambda request: cache
     return SimpleNamespace(g=globals_, cache=cache, config=config, fetch=fake_cache.safe_fetch_openapi, gateway=gateway, find=authorizer.find_machine_connection)
 
@@ -572,6 +577,22 @@ async def test_template_connection_discovers_directly_with_floor_and_trusted_hea
     # Every call re-authorizes with the metadata pinned when the tools were built.
     assert subject.find.await_args.args[2] == {'chat_id': 'saved'}
     assert subject.find.await_count >= 2
+
+
+@pytest.mark.asyncio
+async def test_template_endpoint_change_fails_closed_before_sending_credentials(monkeypatch):
+    # A template has no fingerprint: fresh credentials must never go to the endpoint discovered earlier.
+    subject = _load(monkeypatch)
+    template = _connection('template:conn:tpl', template_id='tpl')
+    subject.config.get.return_value = []
+    subject.find.side_effect = None
+    subject.find.return_value = template
+    subject.fetch.return_value = Result(_openapi())
+    tools, _ = await subject.g['get_machine_tools'](_tool_request(), 'template:conn:tpl', SimpleNamespace(id='u'), {'__metadata__': {'chat_id': 'saved'}})
+    subject.find.return_value = {**template, 'url': 'https://moved.example', 'key': 'new-secret'}
+    with pytest.raises(RuntimeError, match='configuration changed'):
+        await tools['run_command']['callable']()
+    subject.g['execute_tool_server'].assert_not_awaited()
 
 
 @pytest.mark.asyncio

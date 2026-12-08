@@ -114,3 +114,37 @@ async def test_memory_import_rolls_back_created_rows_after_vector_failure(monkey
         [{'action': 'remove', 'id': 'memory-id'}],
     )
     vector_delete.assert_awaited_once_with(collection_name='user-memory-user-id', ids=['memory-id'])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('source', 'readable', 'expected'),
+    [('import', True, 'folder-1'), ('import', False, None), ('tool', True, None)],
+)
+async def test_memory_import_keeps_folder_scope_only_when_readable(monkeypatch, source, readable, expected):
+    # Item 6: exported folder scope survives import only if the user may still read the folder.
+    applied_operations = []
+
+    async def apply_operations(user_id, operations):
+        applied_operations.extend(operations)
+        return []
+
+    async def check_folder(request, folder_id, user, db):
+        if not readable:
+            raise memories.HTTPException(status_code=403, detail='denied')
+        return SimpleNamespace(id=folder_id)
+
+    monkeypatch.setattr(memories, 'check_memories_permission', AsyncMock())
+    monkeypatch.setattr(memories, 'get_memory_folder', AsyncMock(return_value=None))
+    monkeypatch.setattr(memories, 'check_folder_read_access', check_folder)
+    monkeypatch.setattr(memories.Memories, 'apply_memory_operations', apply_operations)
+
+    await memories.update_memories(
+        _request(),
+        memories.UpdateMemoriesForm(
+            source=source, operations=[{'action': 'add', 'content': 'Remember this', 'folder_id': 'folder-1'}]
+        ),
+        SimpleNamespace(id='user-id', role='user'),
+    )
+
+    assert applied_operations[0]['folder_id'] == expected

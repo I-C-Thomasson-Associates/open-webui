@@ -106,7 +106,7 @@ async def test_single_accessible_connection_resolves_without_chat(world):
 async def test_saved_chat_owner_uses_terminal_without_admin_lookup(world):
     world.chats.get_accessible_chat_by_id.return_value = _chat('u1')
     world.chats.get_chat_metadata_by_id.return_value = _chat('u1')
-    assert await _find(_user('u1'), 'chat-1') == _conn()
+    assert await _find(_user('u1'), 'chat-1') == _conn(chat_id='chat-1')
     world.chats.get_chat_by_id.assert_not_awaited()
 
 
@@ -132,7 +132,7 @@ async def test_admin_may_use_foreign_chat_only_with_configured_access(world, mon
     world.chats.get_accessible_chat_by_id.return_value = _chat('owner', **meta)
     world.chats.get_chat_metadata_by_id.return_value = _chat('owner', **meta)
     if admin_chat_access:
-        assert await _find(_user('admin', 'admin'), 'chat-1') == _conn()
+        assert await _find(_user('admin', 'admin'), 'chat-1') == _conn(chat_id='chat-1')
     else:
         with pytest.raises(HTTPException) as exc:
             await _find(_user('admin', 'admin'), 'chat-1')

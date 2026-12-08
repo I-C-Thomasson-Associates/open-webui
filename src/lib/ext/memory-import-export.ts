@@ -10,6 +10,7 @@ type CanonicalImportRecord = {
 	content: string;
 	type: MemoryType;
 	path: string;
+	folder_id?: string;
 	meta?: Record<string, unknown>;
 	created_at?: number;
 	updated_at?: number;
@@ -25,6 +26,7 @@ type StructuredMemory = {
 	content?: unknown;
 	type?: unknown;
 	path?: unknown;
+	folder_id?: unknown;
 	meta?: unknown;
 	created_at?: unknown;
 	updated_at?: unknown;
@@ -34,6 +36,7 @@ export type ExportableMemory = {
 	content: string;
 	type?: string;
 	path?: string | null;
+	folder_id?: string | null;
 	meta?: Record<string, unknown> | null;
 	created_at?: number;
 	updated_at?: number;
@@ -136,6 +139,9 @@ export const normalizeImportPayload = (payload: unknown) => {
 				content,
 				type: normalizeType(structured.type),
 				path: normalizePath(structured.path),
+				...(typeof structured.folder_id === 'string' && structured.folder_id
+					? { folder_id: structured.folder_id }
+					: {}),
 				meta: normalizeMeta(structured.meta),
 				created_at: normalizeTimestamp(structured.created_at),
 				updated_at: normalizeTimestamp(structured.updated_at)
@@ -159,6 +165,7 @@ export const buildAddOperations = (records: CanonicalImportRecord[]): MemoryOper
 		content: record.content,
 		type: record.type,
 		path: record.path,
+		folder_id: record.folder_id,
 		meta: record.meta,
 		created_at: record.created_at,
 		updated_at: record.updated_at
@@ -240,6 +247,7 @@ export const buildMemoryExportPayloadV2 = (memories: ExportableMemory[]) => {
 			content: memory.content,
 			type: normalizeType(memory.type),
 			path: normalizePath(memory.path),
+			folder_id: memory.folder_id ?? null,
 			meta: normalizeMeta(memory.meta),
 			created_at: memory.created_at,
 			updated_at: memory.updated_at

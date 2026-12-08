@@ -5,6 +5,7 @@ from uuid import uuid4
 import pytest
 import pytest_asyncio
 from fastapi import FastAPI, HTTPException
+from fastapi.routing import iter_route_contexts
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
@@ -60,7 +61,7 @@ async def _call(parent_id=PARENT, user=OWNER):
 def test_route_is_mounted_get_with_verified_user_dependency():
     app = FastAPI()
     app.include_router(router_module.router, prefix='/api/v1/ext/subagent-chats')
-    route = next(r for r in app.routes if r.path == '/api/v1/ext/subagent-chats/{parent_id}')
+    route = next(r for r in iter_route_contexts(app.routes) if r.path == '/api/v1/ext/subagent-chats/{parent_id}')
     assert route.methods == {'GET'}
     assert [d.call for d in route.dependant.dependencies] == [get_verified_user]
 

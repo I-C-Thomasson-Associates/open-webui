@@ -1,6 +1,6 @@
 <script lang="ts">
 	import Switch from '$lib/components/common/Switch.svelte';
-	import { config, settings } from '$lib/stores';
+	import { config, folders, settings } from '$lib/stores';
 	import { createEventDispatcher, onMount, getContext } from 'svelte';
 	import type { Writable } from 'svelte/store';
 	import type { i18n as i18nType } from 'i18next';
@@ -11,12 +11,14 @@
 	import DropdownMenu from '$lib/components/common/DropdownMenu.svelte';
 	import ExperimentalBadge from '$lib/components/common/ExperimentalBadge.svelte';
 	import MemoryModal from './Personalization/MemoryModal.svelte';
+	import MemoryList from './Personalization/MemoryList.svelte';
 	import { deleteMemoriesByUserId, deleteMemoryById, getMemories } from '$lib/apis/memories';
 	import { buildMemoryExportPayloadV2, importMemoriesFromPayload } from '$lib/ext/memory-import-export';
+	import { withListFocus } from '$lib/utils/listFocus';
 	import { toast } from 'svelte-sonner';
 	import UserSettingRow from './UserSettingRow.svelte';
 	import UserSettingSection from './UserSettingSection.svelte';
-	import ChevronDown from '$lib/components/icons/ChevronDown.svelte';
+	import EllipsisHorizontal from '$lib/components/icons/EllipsisHorizontal.svelte';
 	import Plus from '$lib/components/icons/Plus.svelte';
 	import Search from '$lib/components/icons/Search.svelte';
 	import Trash from '$lib/components/icons/Trash.svelte';
@@ -38,9 +40,9 @@
 	let showClearConfirmDialog = false;
 	let showDeleteConfirm = false;
 	let importingMemories = false;
+	let searchInput: HTMLInputElement;
 	let query = '';
-	const actionButtonClass =
-		'shrink-0 text-xs text-base-500 transition-colors hover:text-base-900 dark:text-base-500 dark:hover:text-base-0';
+	let memoryListElement: HTMLElement;
 
 	type Memory = {
 		id: string;
@@ -49,8 +51,12 @@
 		path?: string;
 		meta?: Record<string, unknown>;
 		created_at?: number;
+		folder_id?: string | null;
 		updated_at?: number;
 	};
+	$: folderNames = new Map(
+		($folders as { id: string; name: string }[]).map((folder) => [folder.id, folder.name])
+	);
 
 	const loadMemories = async () => {
 		loadingMemories = true;
@@ -180,11 +186,7 @@
 		dispatch('save');
 	}}
 >
-	<h2 class="text-sm font-medium text-base-900 dark:text-base-0 mb-4">
-		{$i18n.t('settings.personal.personalization.title')}
-	</h2>
-
-	<div class="flex-1 min-h-0 overflow-y-auto scrollbar-hover pr-1.5">
+	<div class="flex-1 min-h-0 overflow-y-auto scrollbar-hover pe-1.5">
 		<UserSettingSection
 			title={$i18n.t('settings.personal.personalization.sections.memory.title')}
 			first
@@ -213,12 +215,12 @@
 			</UserSettingRow>
 
 			{#if enableMemory}
-				<div>
+				<div bind:this={memoryListElement}>
 					<div class="mb-1 flex items-center">
-						<div class="text-xs text-base-600 dark:text-base-400">
+						<div class="text-xs text-base-800 dark:text-base-200">
 							{$i18n.t('settings.personal.personalization.savedMemories.label')}
 							{#if !loadingMemories}
-								<span class="ml-1 text-base-400 dark:text-base-600">{memories.length}</span>
+								<span class="ms-1 text-base-500 dark:text-base-400">{memories.length}</span>
 							{/if}
 						</div>
 					</div>
@@ -233,7 +235,9 @@
 								<div class="flex min-w-0 flex-1 items-center gap-2">
 									<Search className="size-3.5 shrink-0 text-base-400 dark:text-base-600" />
 									<input
+										bind:this={searchInput}
 										data-settings-search
+										data-focus-fallback
 										class="min-w-0 flex-1 bg-transparent py-0.5 text-xs text-base-700 outline-hidden placeholder:text-base-300 dark:text-base-300 dark:placeholder:text-base-700"
 										bind:value={query}
 										aria-label={$i18n.t('Search Memories')}
@@ -248,6 +252,7 @@
 												aria-label={$i18n.t('Clear search')}
 												on:click={() => {
 													query = '';
+													searchInput?.focus();
 												}}
 											>
 												<XMark className="size-3" strokeWidth="2" />
@@ -262,11 +267,12 @@
 							<Dropdown closeOnSelect align="end">
 								<Tooltip content={$i18n.t('Actions')}>
 									<button
-										class="flex h-7 items-center gap-1.5 rounded-lg bg-transparent px-1.5 text-xs text-base-500 transition-colors hover:text-base-900 dark:text-base-500 dark:hover:text-base-0"
+										class="relative flex size-6.5 shrink-0 items-center justify-center rounded-full border border-base-100 bg-base-50/60 text-base-500 transition-colors hover:bg-base-100 hover:text-base-900 aria-expanded:bg-base-100 aria-expanded:text-base-900 dark:border-base-850 dark:bg-base-850/50 dark:text-base-400 dark:hover:bg-base-850 dark:hover:text-base-0 dark:aria-expanded:bg-base-850 dark:aria-expanded:text-base-0"
 										type="button"
+										data-focus-fallback
+										aria-label={$i18n.t('Actions')}
 									>
-										<span>{$i18n.t('Actions')}</span>
-										<ChevronDown className="size-3" strokeWidth="2.5" />
+										<EllipsisHorizontal className="size-3.5" />
 									</button>
 								</Tooltip>
 
@@ -281,7 +287,7 @@
 											}}
 										>
 											<Plus className="size-3.5 shrink-0" strokeWidth="1.5" />
-											<div class="min-w-0 flex-1 truncate text-left">{$i18n.t('Add Memory')}</div>
+											<div class="min-w-0 flex-1 truncate text-start">{$i18n.t('Add Memory')}</div>
 										</button>
 
 										<button
@@ -313,7 +319,7 @@
 											}}
 										>
 											<Trash className="size-3.5 shrink-0" strokeWidth="1.5" />
-											<div class="min-w-0 flex-1 truncate text-left">
+											<div class="min-w-0 flex-1 truncate text-start">
 												{$i18n.t('settings.personal.personalization.clearMemory.label')}
 											</div>
 										</button>
@@ -323,7 +329,7 @@
 						</div>
 
 						{#if sortedMemories.length === 0}
-							<div class="min-h-16 text-[0.6875rem] text-base-400 dark:text-base-600">
+							<div class="min-h-16 text-[0.6875rem] text-base-500 dark:text-base-400">
 								{#if memories.length === 0}
 									{$i18n.t('settings.personal.personalization.noResultsFound.description')}
 								{:else}
@@ -331,33 +337,13 @@
 								{/if}
 							</div>
 						{:else}
-							<div class="flex flex-col gap-2">
-								{#each sortedMemories as memory (memory.id)}
-									<div class="flex items-start justify-between gap-3">
-										<div
-											class="min-w-0 whitespace-pre-wrap break-words text-xs text-base-700 dark:text-base-300"
-										>
-											{memory.content}
-										</div>
-										<div class="flex shrink-0 items-center justify-end gap-2">
-											<button
-												type="button"
-												class="{actionButtonClass} hover:underline"
-												on:click={() => editMemory(memory)}
-											>
-												{$i18n.t('Edit')}
-											</button>
-											<button
-												type="button"
-												class="{actionButtonClass} hover:underline"
-												on:click={() => confirmDeleteMemory(memory)}
-											>
-												{$i18n.t('Remove')}
-											</button>
-										</div>
-									</div>
-								{/each}
-							</div>
+							<MemoryList
+								memories={sortedMemories}
+								{folderNames}
+								expandAll={!!query}
+								onEdit={editMemory}
+								onRemove={confirmDeleteMemory}
+							/>
 						{/if}
 					{/if}
 				</div>
@@ -365,7 +351,7 @@
 		</UserSettingSection>
 	</div>
 
-	<div class="shrink-0 flex justify-end text-sm font-normal">
+	<div class="shrink-0 flex justify-end pt-3 text-sm font-normal">
 		<button
 			class="flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-base-900 px-2.5 text-xs font-normal text-base-0 transition hover:bg-base-1000 disabled:opacity-60 dark:bg-base-100 dark:text-base-900 dark:hover:bg-base-0"
 			type="submit"
@@ -388,19 +374,21 @@
 <ConfirmDialog
 	title={$i18n.t('Delete Memory?')}
 	show={showDeleteConfirm}
-	on:confirm={async () => {
+	on:confirm={() => {
 		if (!selectedMemory) return;
 
-		const res = await deleteMemoryById(localStorage.token, selectedMemory.id).catch((error) => {
-			toast.error(`${error}`);
-			return null;
-		});
+		withListFocus(memoryListElement, selectedMemory, async (memory) => {
+			const res = await deleteMemoryById(localStorage.token, memory.id).catch((error) => {
+				toast.error(`${error}`);
+				return null;
+			});
 
-		if (res) {
-			toast.success($i18n.t('Memory deleted successfully'));
-			await loadMemories();
-		}
-		showDeleteConfirm = false;
+			if (res) {
+				toast.success($i18n.t('Memory deleted successfully'));
+				await loadMemories();
+			}
+			showDeleteConfirm = false;
+		});
 	}}
 	on:cancel={() => {
 		showDeleteConfirm = false;

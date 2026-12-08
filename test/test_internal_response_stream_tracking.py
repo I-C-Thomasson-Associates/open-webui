@@ -35,7 +35,7 @@ def message_output(text):
 @pytest.fixture
 def tracking():
     # Avoid config/.env and Redis telemetry imports; these tests use only fake Redis.
-    path = BACKEND / 'tasks.py'
+    path = BACKEND / 'runs.py'
     tree = ast.parse(path.read_text(encoding='utf-8'), filename=str(path))
     tree.body = [
         node
@@ -75,7 +75,7 @@ def load_fanout(tracking, process_chat):
         'copy': copy,
         'Chats': chats,
         'is_saved_chat_id': is_saved_chat_id,
-        'create_task': tracking.create_task,
+        'create_run': tracking.create_run,
         'process_chat': process_chat,
         'uuid4': uuid4,
         'TASKS': SimpleNamespace(TITLE_GENERATION='title', TAGS_GENERATION='tags'),
@@ -170,13 +170,13 @@ async def test_internal_stream_is_child_scoped_and_completion_preserves_outer_ta
         observed.update(metadata)
         try:
             await tracking.save_response_stream(
-                redis, metadata['task_id'], metadata['chat_id'], metadata['message_id'], message_output('partial')
+                redis, metadata['run_id'], metadata['chat_id'], metadata['message_id'], message_output('partial')
             )
             started.set()
             await finish.wait()
             return result
         finally:
-            await tracking.cleanup_task(redis, metadata['task_id'], metadata['chat_id'])
+            await tracking.cleanup_run(redis, metadata['run_id'], metadata['chat_id'])
 
     fanout, emitter, _ = load_fanout(tracking, process)
     request = SimpleNamespace(
@@ -196,12 +196,12 @@ async def test_internal_stream_is_child_scoped_and_completion_preserves_outer_ta
         await publish.wait()
         return response
 
-    outer_id, task = await tracking.create_task(redis, outer(), id='child')
+    outer_id, task = await tracking.create_run(redis, outer(), id='child')
     try:
         await asyncio.wait_for(started.wait(), 1)
-        inner_id = observed['task_id']
+        inner_id = observed['run_id']
         assert inner_id != outer_id
-        assert set(await tracking.list_task_ids_by_item_id(redis, 'child')) == {outer_id, inner_id}
+        assert set(await tracking.list_run_ids_by_item_id(redis, 'child')) == {outer_id, inner_id}
         assert await tracking.get_response_streams_by_chat_id(redis, 'child') == [
             {'chat_id': 'child', 'message_id': 'message', 'content': 'partial', 'output': message_output('partial')}
         ]
@@ -209,14 +209,14 @@ async def test_internal_stream_is_child_scoped_and_completion_preserves_outer_ta
         assert not task.done()
         finish.set()
         await drain_callbacks()
-        assert await tracking.list_task_ids_by_item_id(redis, 'child') == [outer_id]
+        assert await tracking.list_run_ids_by_item_id(redis, 'child') == [outer_id]
         assert await tracking.get_response_streams_by_chat_id(redis, 'child') == []
         publish.set()
-        assert await task == {'status': True, 'task_ids': [], 'chat_id': 'child', 'results': [result]}
+        assert await task == {'status': True, 'run_ids': [], 'chat_id': 'child', 'results': [result]}
         emitter.assert_not_awaited()
         await drain_callbacks()
-        assert await tracking.list_task_ids_by_item_id(redis, 'child') == []
-        assert tracking.tasks == tracking.item_tasks == tracking.response_streams == {}
+        assert await tracking.list_run_ids_by_item_id(redis, 'child') == []
+        assert tracking.runs == tracking.item_runs == tracking.response_streams == {}
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
@@ -229,7 +229,7 @@ async def test_fanout_replaces_only_requested_model_with_fallback(tracking, fall
     seen = {}
 
     async def process(request, form_data, user, metadata, model, tasks):
-        seen.update(model=form_data['model'], task_id=metadata['task_id'], context=metadata['chat_context'])
+        seen.update(model=form_data['model'], run_id=metadata['run_id'], context=metadata['chat_context'])
         return 'ok'
 
     fanout, _, chats = load_fanout(tracking, process)
@@ -246,7 +246,7 @@ async def test_fanout_replaces_only_requested_model_with_fallback(tracking, fall
     assert seen['model'] == (fallback['id'] if fallback else 'requested')
     assert seen['context'] == context and seen['context'] is not context
     chats.upsert_message_to_chat_by_id_and_message_id.assert_awaited_once()
-    assert chats.upsert_message_to_chat_by_id_and_message_id.await_args.args[2] == {'meta': {'task_id': seen['task_id']}}
+    assert chats.upsert_message_to_chat_by_id_and_message_id.await_args.args[2] == {'meta': {'run_id': seen['run_id']}}
 
 
 @pytest.mark.asyncio
@@ -274,22 +274,22 @@ async def test_external_fanout_returns_registered_task_without_awaiting_body(tra
             ),
             1,
         )
-        task_id, = response['task_ids']
-        assert response == {'status': True, 'task_ids': [task_id], 'chat_id': 'external'}
+        task_id, = response['run_ids']
+        assert response == {'status': True, 'run_ids': [task_id], 'chat_id': 'external'}
         await asyncio.wait_for(started.wait(), 1)
-        assert tracking.item_tasks == {'external': [task_id]}
-        assert not tracking.tasks[task_id].done()
+        assert tracking.item_runs == {'external': [task_id]}
+        assert not tracking.runs[task_id].done()
         emitter.assert_awaited_once()
         emitter.return_value.assert_awaited_once_with(
             {'type': 'chat:active', 'data': {'active': True, 'folder_id': 'folder'}}
         )
     finally:
-        active = list(tracking.tasks.values())
+        active = list(tracking.runs.values())
         for task in active:
             task.cancel()
         await asyncio.gather(*active, return_exceptions=True)
         await drain_callbacks()
-    assert tracking.tasks == tracking.item_tasks == tracking.response_streams == {}
+    assert tracking.runs == tracking.item_runs == tracking.response_streams == {}
 
 
 @pytest.mark.asyncio
@@ -321,8 +321,8 @@ async def test_automation_waits_only_for_saved_chat_tasks(tracking, saved_chat, 
         await asyncio.wait_for(started.wait(), 1)
         await asyncio.sleep(0)
         assert caller.done() is not saved_chat
-        task_id, = await tracking.list_task_ids_by_item_id(None, chat_id)
-        body = tracking.tasks[task_id]
+        task_id, = await tracking.list_run_ids_by_item_id(None, chat_id)
+        body = tracking.runs[task_id]
         finish.set()
         if saved_chat and body_fails:
             with pytest.raises(RuntimeError) as error:
@@ -330,17 +330,17 @@ async def test_automation_waits_only_for_saved_chat_tasks(tracking, saved_chat, 
             assert error.value is failure
         else:
             response = await caller
-            assert response == {'status': True, 'task_ids': [task_id], 'chat_id': chat_id}
+            assert response == {'status': True, 'run_ids': [task_id], 'chat_id': chat_id}
         if body_fails:
             with pytest.raises(RuntimeError):
                 await body
         else:
             assert await body == 'finished'
         await drain_callbacks()
-        assert tracking.tasks == tracking.item_tasks == tracking.response_streams == {}
+        assert tracking.runs == tracking.item_runs == tracking.response_streams == {}
     finally:
         caller.cancel()
-        active = list(tracking.tasks.values())
+        active = list(tracking.runs.values())
         for task in active:
             task.cancel()
         await asyncio.gather(caller, *active, return_exceptions=True)
@@ -354,20 +354,20 @@ async def test_outer_or_child_stop_cancels_internal_process(tracking, cancel_by_
 
     async def process(request, form_data, user, metadata, model, tasks):
         try:
-            await tracking.save_response_stream(None, metadata['task_id'], 'child', 'message', message_output('partial'))
+            await tracking.save_response_stream(None, metadata['run_id'], 'child', 'message', message_output('partial'))
             started.set()
             await asyncio.Event().wait()
         except asyncio.CancelledError:
             cancelled.set()
             raise
         finally:
-            await tracking.cleanup_task(None, metadata['task_id'], 'child')
+            await tracking.cleanup_run(None, metadata['run_id'], 'child')
 
     fanout, _, _ = load_fanout(tracking, process)
     request = SimpleNamespace(
         state=SimpleNamespace(internal=True), app=SimpleNamespace(state=SimpleNamespace(redis=None, MODELS={}))
     )
-    _, task = await tracking.create_task(
+    _, task = await tracking.create_run(
         None,
         fanout(
             request,
@@ -383,14 +383,14 @@ async def test_outer_or_child_stop_cancels_internal_process(tracking, cancel_by_
     try:
         await asyncio.wait_for(started.wait(), 1)
         if cancel_by_chat:
-            assert (await tracking.stop_item_tasks(None, 'child'))['status'] is True
+            assert (await tracking.stop_item_runs(None, 'child'))['status'] is True
         else:
             task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
         assert cancelled.is_set()
         await drain_callbacks()
-        assert tracking.tasks == tracking.item_tasks == tracking.response_streams == {}
+        assert tracking.runs == tracking.item_runs == tracking.response_streams == {}
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
@@ -412,8 +412,8 @@ async def test_failed_redis_registration_cancels_task_and_cleans_local_state(
         await asyncio.Event().wait()
 
     async def save(*args):
-        created.append(tracking.tasks['inner'])
-        assert tracking.item_tasks == {'child': ['inner']}
+        created.append(tracking.runs['inner'])
+        assert tracking.item_runs == {'child': ['inner']}
         tracking.response_streams['inner'] = {'content': 'partial'}
         await asyncio.sleep(0)
         saving.set()
@@ -421,12 +421,12 @@ async def test_failed_redis_registration_cancels_task_and_cleans_local_state(
             await asyncio.Event().wait()
         raise failure
 
-    monkeypatch.setattr(tracking, 'redis_save_task', save)
+    monkeypatch.setattr(tracking, 'redis_save_run', save)
     monkeypatch.setattr(
-        tracking, 'redis_cleanup_task', AsyncMock(side_effect=RuntimeError('cleanup failed') if cleanup_fails else None)
+        tracking, 'redis_cleanup_run', AsyncMock(side_effect=RuntimeError('cleanup failed') if cleanup_fails else None)
     )
     coroutine = process()
-    registration = asyncio.create_task(tracking.create_task(object(), coroutine, id='child', task_id='inner'))
+    registration = asyncio.create_task(tracking.create_run(object(), coroutine, id='child', run_id='inner'))
     try:
         await asyncio.wait_for(saving.wait(), 1)
         if cancel_registration:
@@ -439,7 +439,7 @@ async def test_failed_redis_registration_cancels_task_and_cleans_local_state(
         assert not started.is_set()
         assert coroutine.cr_frame is None
         assert created[0].cancelled()
-        assert tracking.tasks == tracking.item_tasks == tracking.response_streams == {}
+        assert tracking.runs == tracking.item_runs == tracking.response_streams == {}
         assert not any(record.name == 'asyncio' for record in caplog.records)
     finally:
         registration.cancel()
@@ -450,19 +450,42 @@ async def test_failed_redis_registration_cancels_task_and_cleans_local_state(
 
 
 @pytest.mark.asyncio
+async def test_run_stopped_during_registration_raises_and_never_starts(tracking, monkeypatch):
+    # Item 26: a stop that lands while Redis registration is pending must not return a dead run.
+    started = asyncio.Event()
+
+    async def process():
+        started.set()
+
+    async def save(*args):
+        tracking.runs['inner'].cancel()
+        await asyncio.sleep(0)
+
+    monkeypatch.setattr(tracking, 'redis_save_run', save)
+    monkeypatch.setattr(tracking, 'redis_cleanup_run', AsyncMock())
+    coroutine = process()
+    with pytest.raises(RuntimeError, match='stopped before it started'):
+        await tracking.create_run(object(), coroutine, id='child', run_id='inner')
+    await drain_callbacks()
+    assert not started.is_set()
+    assert coroutine.cr_frame is None
+    assert tracking.runs == tracking.item_runs == tracking.response_streams == {}
+
+
+@pytest.mark.asyncio
 async def test_registration_failure_before_coroutine_starts(tracking, monkeypatch):
     failure = RuntimeError('registration failed')
-    monkeypatch.setattr(tracking, 'redis_save_task', AsyncMock(side_effect=failure))
-    monkeypatch.setattr(tracking, 'redis_cleanup_task', AsyncMock())
+    monkeypatch.setattr(tracking, 'redis_save_run', AsyncMock(side_effect=failure))
+    monkeypatch.setattr(tracking, 'redis_cleanup_run', AsyncMock())
     process = AsyncMock()
     coroutine = process()
     with pytest.raises(RuntimeError) as error:
-        await tracking.create_task(object(), coroutine, id='child', task_id='inner')
+        await tracking.create_run(object(), coroutine, id='child', run_id='inner')
     assert error.value is failure
     process.assert_not_awaited()
     await drain_callbacks()
     assert coroutine.cr_frame is None
-    assert tracking.tasks == tracking.item_tasks == tracking.response_streams == {}
+    assert tracking.runs == tracking.item_runs == tracking.response_streams == {}
 
 
 @pytest.mark.asyncio
@@ -490,10 +513,10 @@ async def test_failed_registration_does_not_start_bridge_waiting_for_caller_deci
         await asyncio.sleep(0)
         raise failure
 
-    monkeypatch.setattr(tracking, 'redis_save_task', save)
-    monkeypatch.setattr(tracking, 'redis_cleanup_task', AsyncMock())
+    monkeypatch.setattr(tracking, 'redis_save_run', save)
+    monkeypatch.setattr(tracking, 'redis_cleanup_run', AsyncMock())
     coroutine = bridge()
-    registration = asyncio.create_task(tracking.create_task(object(), coroutine, id='child', task_id='inner'))
+    registration = asyncio.create_task(tracking.create_run(object(), coroutine, id='child', run_id='inner'))
     try:
         await asyncio.wait_for(coordinator_started.wait(), 1)
         # wait_for would itself hang if registration swallowed the timeout cancellation.
@@ -508,7 +531,7 @@ async def test_failed_registration_does_not_start_bridge_waiting_for_caller_deci
         gate.set_result(False)
         assert await coordinator_task is False
         await drain_callbacks()
-        assert tracking.tasks == tracking.item_tasks == tracking.response_streams == {}
+        assert tracking.runs == tracking.item_runs == tracking.response_streams == {}
     finally:
         if not gate.done():
             gate.set_result(False)
@@ -562,7 +585,7 @@ def load_builtin_delegate(tracking, background):
         'copy': copy,
         'add_or_update_system_message': lambda content, messages, append=False: messages,
         'uuid4': uuid4,
-        'create_task': tracking.create_task,
+        'create_run': tracking.create_run,
         'request': SimpleNamespace(
             app=SimpleNamespace(state=SimpleNamespace(redis=object(), CHAT_COMPLETION_HANDLER=handler))
         ),
@@ -604,15 +627,15 @@ async def test_failed_registration_releases_builtin_reservation_once(
     created = []
 
     async def save(*args):
-        created.extend(tracking.tasks.values())
+        created.extend(tracking.runs.values())
         await asyncio.sleep(0)
         saving.set()
         if cancel_registration:
             await asyncio.Event().wait()
         raise RuntimeError('registration failed')
 
-    monkeypatch.setattr(tracking, 'redis_save_task', save)
-    monkeypatch.setattr(tracking, 'redis_cleanup_task', AsyncMock())
+    monkeypatch.setattr(tracking, 'redis_save_run', save)
+    monkeypatch.setattr(tracking, 'redis_cleanup_run', AsyncMock())
     registration = asyncio.create_task(delegate())
     try:
         await asyncio.wait_for(saving.wait(), 1)
@@ -629,7 +652,7 @@ async def test_failed_registration_releases_builtin_reservation_once(
         assert reservations.discards == (1 if background else 0)
         handler.assert_not_awaited()
         assert len(created) == 1 and created[0].cancelled()
-        assert tracking.tasks == tracking.item_tasks == tracking.response_streams == {}
+        assert tracking.runs == tracking.item_runs == tracking.response_streams == {}
     finally:
         registration.cancel()
         for task in created:
@@ -641,8 +664,8 @@ async def test_failed_registration_releases_builtin_reservation_once(
 @pytest.mark.asyncio
 async def test_successful_builtin_body_releases_foreground_reservation_once(tracking, monkeypatch):
     delegate, semaphore, reservations, handler = load_builtin_delegate(tracking, False)
-    monkeypatch.setattr(tracking, 'redis_save_task', AsyncMock())
-    monkeypatch.setattr(tracking, 'redis_cleanup_task', AsyncMock())
+    monkeypatch.setattr(tracking, 'redis_save_run', AsyncMock())
+    monkeypatch.setattr(tracking, 'redis_cleanup_run', AsyncMock())
     assert await asyncio.wait_for(delegate(), 1) == 'finished'
     handler.assert_awaited_once()
     assert semaphore.releases == 1
@@ -650,7 +673,7 @@ async def test_successful_builtin_body_releases_foreground_reservation_once(trac
     assert reservations == {'unrelated'}
     assert reservations.discards == 0
     await drain_callbacks()
-    assert tracking.tasks == tracking.item_tasks == tracking.response_streams == {}
+    assert tracking.runs == tracking.item_runs == tracking.response_streams == {}
 
 
 @pytest.mark.asyncio
@@ -670,16 +693,16 @@ async def test_coroutine_starts_only_after_redis_registration_and_preserves_outc
         saving.set()
         await registered.wait()
 
-    monkeypatch.setattr(tracking, 'redis_save_task', save)
-    monkeypatch.setattr(tracking, 'redis_cleanup_task', AsyncMock())
+    monkeypatch.setattr(tracking, 'redis_save_run', save)
+    monkeypatch.setattr(tracking, 'redis_cleanup_run', AsyncMock())
     coroutine = process()
-    registration = asyncio.create_task(tracking.create_task(object(), coroutine, id='child', task_id='inner'))
+    registration = asyncio.create_task(tracking.create_run(object(), coroutine, id='child', run_id='inner'))
     try:
         await asyncio.wait_for(saving.wait(), 1)
         await asyncio.sleep(0)
         assert not started.is_set()
-        assert not tracking.tasks['inner'].done()
-        assert tracking.item_tasks == {'child': ['inner']}
+        assert not tracking.runs['inner'].done()
+        assert tracking.item_runs == {'child': ['inner']}
         registered.set()
         task_id, task = await asyncio.wait_for(registration, 1)
         assert task_id == 'inner'
@@ -693,7 +716,7 @@ async def test_coroutine_starts_only_after_redis_registration_and_preserves_outc
         assert started.is_set()
         await drain_callbacks()
         assert coroutine.cr_frame is None
-        assert tracking.tasks == tracking.item_tasks == tracking.response_streams == {}
+        assert tracking.runs == tracking.item_runs == tracking.response_streams == {}
     finally:
         registration.cancel()
         await asyncio.gather(registration, return_exceptions=True)
@@ -705,20 +728,20 @@ async def test_coroutine_starts_only_after_redis_registration_and_preserves_outc
 async def test_cancellation_before_wrapper_starts_closes_original_coroutine(tracking, use_redis):
     process = AsyncMock()
     coroutine = process()
-    task_id, task = await tracking.create_task(
-        MemoryRedis() if use_redis else None, coroutine, id='child', task_id='inner'
+    task_id, task = await tracking.create_run(
+        MemoryRedis() if use_redis else None, coroutine, id='child', run_id='inner'
     )
     assert task_id == 'inner'
     assert isinstance(task, asyncio.Task)
-    assert tracking.tasks == {'inner': task}
-    assert tracking.item_tasks == {'child': ['inner']}
+    assert tracking.runs == {'inner': task}
+    assert tracking.item_runs == {'child': ['inner']}
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
     await drain_callbacks()
     process.assert_not_awaited()
     assert coroutine.cr_frame is None
-    assert tracking.tasks == tracking.item_tasks == tracking.response_streams == {}
+    assert tracking.runs == tracking.item_runs == tracking.response_streams == {}
 
 
 @pytest.mark.asyncio
@@ -729,18 +752,18 @@ async def test_cancelled_redis_cleanup_still_cleans_local_state(tracking, monkey
         cleaning.set()
         await asyncio.Event().wait()
 
-    monkeypatch.setattr(tracking, 'redis_cleanup_task', cleanup)
-    tracking.tasks['inner'] = object()
-    tracking.item_tasks['child'] = ['inner', 'outer']
+    monkeypatch.setattr(tracking, 'redis_cleanup_run', cleanup)
+    tracking.runs['inner'] = object()
+    tracking.item_runs['child'] = ['inner', 'outer']
     tracking.response_streams['inner'] = {'content': 'partial'}
-    task = asyncio.create_task(tracking.cleanup_task(object(), 'inner', 'child'))
+    task = asyncio.create_task(tracking.cleanup_run(object(), 'inner', 'child'))
     try:
         await asyncio.wait_for(cleaning.wait(), 1)
-        assert tracking.tasks == tracking.response_streams == {}
-        assert tracking.item_tasks == {'child': ['outer']}
+        assert tracking.runs == tracking.response_streams == {}
+        assert tracking.item_runs == {'child': ['outer']}
     finally:
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
-    assert tracking.tasks == tracking.response_streams == {}
-    assert tracking.item_tasks == {'child': ['outer']}
+    assert tracking.runs == tracking.response_streams == {}
+    assert tracking.item_runs == {'child': ['outer']}

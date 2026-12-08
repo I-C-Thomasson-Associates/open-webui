@@ -6,6 +6,26 @@
 
 The `jp_dev` and `prod` branches are based on Open WebUI with custom modifications for ICT / Salas O'Brien deployment.
 
+### Upstream 0.14.0 integration — pending local validation (pre-publication)
+
+**Pre-publication snapshot; not committed, published or deployed.** Historical snapshots below are unchanged.
+
+- Original fork `jp_dev` = `origin/jp_dev`: `3fd8005c917e90ef3c3ae04cc82de36f226ab914`. Prior upstream `v0.13.5`: `926f826eaef6179c092a936eede6c7363e425975`. Official lightweight `v0.14.0`: `f8e9e6cef585b4bb83029d717ac4bef47ddb2a28`, checked with `git ls-remote https://github.com/open-webui/open-webui`; no signature check. 635 upstream commits.
+- Candidate `integrate-v0.14.0`: `git merge --no-commit --no-ff v0.14.0`. 13 conflicts resolved; zero unmerged paths or markers; one Alembic head (`3b7e1c9a5f20`).
+- **Upgrade warning (upstream):** schema changes; back up and upgrade all workers together. API keys are now stored hashed and shown once.
+- Upstream deleted `tasks.py` (now `runs.py`: `create_run`, `run_id`, `/api/v1/runs`). Item 26's registration-gated start and Redis-tolerant cleanup were ported into `runs.create_run`/`cleanup_run`; `main.py` still registers internal sub-agent runs under the child chat before awaiting them. Root `test/test_internal_response_stream_tracking.py` renamed to the new API.
+- Other reconciliations: `utils/tools.py` keeps per-call fail-closed revalidation and gains upstream background `run_command` delivery and `get_tunnel`; `AddToolServerModal` keeps callback-proxy/gateway fields (now inside Advanced, like upstream's filter list) plus upstream profile images; Usage keeps the allowance section and gains upstream's year export (per-page heading removed, like upstream); memories API keeps batch add and gains `folderId`; chat views keep `model-viewer` plus upstream `git`; docker workflow keeps the `jp_dev` channel mapping plus upstream `NODE_OPTIONS`; `uv.lock` is upstream's plus `azure-keyvault-secrets` only (`uv lock --check` passes).
+- Item 24 **retired** (user decision): `POST /api/v1/memories/reset/all` removed in favor of upstream's background Reindex Vectors.
+- Item 6: memory export now includes `folder_id`; import (`source='import'`) keeps it only if the user can still read that folder (upstream `check_folder_read_access`), otherwise the memory becomes account-wide (user decision). Other sources ignore a client `folder_id`.
+- FastAPI 0.163 nests included routers; two ext route tests now use `fastapi.routing.iter_route_contexts`.
+- Independent review fixes: template/personal machine tools fail closed if the machine endpoint changes after discovery (fresh credentials never reach the old endpoint); `create_run` raises instead of returning a run stopped during Redis registration (no leaked sub-agent capacity); `chat_completion` finishes the saved reply when run registration fails.
+- Checks: Windows `.venv` 3.11.9 (synced to `backend/requirements.txt` with approval), isolated synthetic env: `backend/open_webui/ext` **259 passed**. Root `test/`: 57 passed / 25 failed, the same 25 failures as `jp_dev` (stale fork tests, not new). Ruff F821/F811/F823/F401 on touched core files: same 8 findings as upstream v0.14.0. Node 22.23.2 `npm ci --ignore-scripts` (manifests unchanged), Vitest **157 passed / 12 files**, production Vite build **passed**. Local uvicorn on loopback served the exact built `index.html` (SHA-256 match); `/health`, `/ready`, `/health/db`, `/api/version` 200; authenticated memory import kept a readable folder and dropped an unknown one; no tracebacks.
+- Docker: `docker build` of the working tree (`BUILD_CHANNEL=main`) **passed**; image `owui-candidate:v0.14.0-local` `sha256:df1ed711…`. The container on loopback returned 200 for health/ready/db/version/index, ran the same memory import check, imports `azure.keyvault.secrets` 4.9.0 and the `open_webui.runs` API, and has no `memory_admin_router`; no tracebacks.
+- **Sub Agent tool 1.4.3 (`../sobe-ai-tools`, local, uncommitted):** ported to `open_webui.runs`, requires Open WebUI 0.14.0, gains upstream #35157 default sub-agent models and #35790 image-author filtering. **82 passed**.
+- **Orchestrator (`../open-webui-terminals`, branch `integrate-owui-v0.14.0` from `dev` `46e2f5d`, staged, uncommitted):** `/tunnel` and `/p/{policy_id}/tunnel` WebSocket relay; always consumes the first auth frame (JSON, ≤64 KiB, within 10 s), forwards it with only `token` replaced (keeps `local_token`). **584 passed** (baseline 527).
+- **Runtime (`../open-terminal-internal`, branch `integrate-v0.19.0` from `dev` `774bf80`, uncommitted merge of official 0.19.0 `44e733f`):** 3 conflicts resolved. Keeps the fork's bounded reads (no `NormalizeNullQueryMiddleware`), skills routes, compare limits, atomic uploads, cwd validation and `oom_message`; gains `/tunnel`, `owui`, `/sessions`, desktop protocol and multi-user fixes. The bundled `owui` skill is installed as a real file, never a symlink: an atomic `mkdir` claim and no-replace `link`, so an existing user `owui` is never touched. Upload temp files are created synchronously (no fd leak on cancel). Windows **131 passed, 40 skipped** (baseline 126/39); Linux (WSL Ubuntu, Python 3.12, disposable venv) **170 passed, 1 skipped** (optional `fastmcp`). Offline wheel `open_terminal-0.19.0-py3-none-any.whl` includes the `owui` console script. Fork `main` mirror not changed.
+- Not run: browser UI checks, svelte-check, dependency audit, sibling Docker images, live `owui` tunnel end to end, deployment.
+
 ### Upstream 0.13.5 integration — pending local validation (pre-publication)
 
 **Pre-publication snapshot; not committed, published or deployed.** Historical snapshots below are unchanged.
@@ -1196,7 +1216,7 @@ curl -X POST "http://localhost:8080/api/v1/terminals/<server_id>/files/upload-st
 
 ### 24. Administrator Memory-Index Rebuild
 
-**Status:** Active fork behavior.
+**Status:** Retired in the 0.14.0 integration (user decision). Upstream's background **Reindex Vectors** (Admin Settings > Documents) rebuilds memories, knowledge and uploads. The endpoint, router and tests below were removed; the text is historical.
 
 Administrators can rebuild the vector-memory collections for all users without deleting the SQL-backed memory records.
 

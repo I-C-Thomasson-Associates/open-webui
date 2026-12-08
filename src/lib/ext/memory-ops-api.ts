@@ -6,6 +6,7 @@ export type MemoryOperation = {
 	content?: string;
 	type?: 'user' | 'context';
 	path?: string;
+	folder_id?: string | null;
 	meta?: Record<string, unknown>;
 	created_at?: number;
 	updated_at?: number;
