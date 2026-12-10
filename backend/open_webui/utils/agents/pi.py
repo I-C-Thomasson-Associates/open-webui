@@ -5,6 +5,8 @@ import contextlib
 import json
 from uuid import uuid4
 
+from open_webui.ext.agent_cost import pi_session_stats, pi_usage
+
 from . import reasoning_effort
 
 
@@ -128,6 +130,7 @@ async def run(transport, output, prompt, images, options):
         if options.get('resume') and state['sessionId'] != options['resume']:
             raise ValueError('Pi resumed a different conversation')
         await output.flush(force=True, persist=True)
+        stats_before = await pi_session_stats(request)
         content = []
         for image in images:
             prefix, data = image.split(',', 1)
@@ -138,6 +141,7 @@ async def run(transport, output, prompt, images, options):
             settled = not (state.get('isStreaming') or state.get('isCompacting') or state.get('pendingMessageCount'))
         while not settled:
             await event(await anext(messages))
+        output.usage = pi_usage(output.usage, stats_before, await pi_session_stats(request))
         if last_error:
             raise ValueError(last_error)
     except asyncio.CancelledError:

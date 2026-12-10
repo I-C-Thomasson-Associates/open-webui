@@ -1532,6 +1532,31 @@ Nothing in the codebase reads `originalContent` (only the edit/action paths writ
 
 ---
 
+### 35. Coding-Agent Session Cost
+
+**Status:** Local changes, not committed or deployed. Not tested in a live browser.
+
+**Why:** agent models (Pi, opencode and other harnesses run through a machine) skip filters, and their connectors saved token counts only, so a chat showed no cost.
+
+**What it does:** each agent response's usage (the response's info tooltip, shown when the `chat.usage` control is visible) gains `session_cost` (the whole chat so far) and `currency`. Pi responses also get `turn_cost` and `context_percent`. The key is deliberately not `cost`: `utils/salasobrien_cost.py` `resolve_cost` treats `usage['cost']` as the analytics cost of record, and Salas O'Brien analytics for agent messages stay as before.
+
+- **Pi:** `get_session_stats` RPC before and after the turn. Pi's total includes sub-agent tool usage and compaction.
+- **ACP agents** (opencode, cursor, gemini, copilot and the rest of the `acp.run` providers): the latest `usage_update` `cost` (cumulative, includes child sessions). Agents that do not send it get no cost. opencode sends it only when it knows the model's context size.
+- **Not wired:** Codex (reports tokens only) and Claude Code (`total_cost_usd` exists, but its scope across resumed processes is unverified).
+
+**Changes:** logic lives in `backend/open_webui/ext/agent_cost.py` (+ `test_agent_cost.py`). Upstream files only import and call it:
+
+- `backend/open_webui/utils/agents/pi.py`: 1 import, 2 lines (stats before the prompt, usage after settling).
+- `backend/open_webui/utils/agents/acp.py`: 1 import, 4 lines (track `usage_update` cost, add it to usage after `session/prompt`).
+
+Cost lookups never fail a turn: a missing command, timeout or exit leaves usage as before.
+
+**Validation:** `ext/test_agent_cost.py` 7 passed (isolated `uvx` env); Ruff check and format clean on the new files, no new findings in the touched connectors. Local Pi `--mode rpc` answered `get_session_stats` with `cost` and `contextUsage.percent`.
+
+**Upstream Sync Checks:** `pi.py` still uses the `request()` helper and the `while not settled` loop; `acp.py` still handles `session/update` in `handle()` and sets `output.usage` after `session/prompt`; the response tooltip still renders the whole `usage` object.
+
+---
+
 ## Deployment Notes
 
 ### Required Configuration
@@ -1592,4 +1617,5 @@ After merging a newer upstream version, verify:
 - Docker workflow triggers and image variants remain appropriate for the deployment branch.
 - The Model viewer tab (item 32) still gets its token only through `/api/v1/ext/model-viewer/token`, and tool results/tab state carry no token.
 - The GPT-Live provider (item 34) is still dispatched through `EXT_PROVIDERS`, skips the transcription-model check, and `realtime.ts` still honours `interrupt: false` on finished transcripts.
+- Agent session cost (item 35) is still added in `utils/agents/pi.py` and `utils/agents/acp.py` through `ext/agent_cost.py`.
 - Chat exceptions retain traceback/chat/model diagnostics and a nonempty fallback (item 30); terminal `/skills` listing failures remain best-effort without swallowing cancellation or changing actual terminal tool failure handling (item 31).

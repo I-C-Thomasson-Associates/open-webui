@@ -4,6 +4,8 @@ import asyncio
 import contextlib
 import json
 
+from open_webui.ext.agent_cost import acp_cost, acp_usage
+
 from . import reasoning_effort
 
 
@@ -95,9 +97,10 @@ async def run(transport, output, prompt, images, options, *, auth_method=None):
     streaming = False
     tools = {}
     config_options = []
+    session_cost = None
 
     async def handle(message):
-        nonlocal config_options
+        nonlocal config_options, session_cost
         method, params = message.get('method'), message.get('params') or {}
         if params.get('sessionId') and session_id and params['sessionId'] != session_id:
             if 'id' in message:
@@ -127,6 +130,7 @@ async def run(transport, output, prompt, images, options, *, auth_method=None):
             kind = update.get('sessionUpdate')
             if kind == 'config_option_update':
                 config_options = update.get('configOptions', [])
+            session_cost = acp_cost(update) or session_cost
             if not streaming:
                 return
             if kind in {'agent_message_chunk', 'agent_thought_chunk'}:
@@ -254,6 +258,7 @@ async def run(transport, output, prompt, images, options, *, auth_method=None):
                 'output_tokens': usage.get('outputTokens', 0),
                 'total_tokens': usage.get('totalTokens', 0),
             }
+        output.usage = acp_usage(output.usage, session_cost)
         if result.get('stopReason') == 'cancelled':
             raise ValueError('Agent cancelled the turn')
     except asyncio.CancelledError:
