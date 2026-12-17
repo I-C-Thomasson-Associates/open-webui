@@ -187,13 +187,12 @@ describe('recent models and chat tab lookup', () => {
 		expect(get(b.mod.recentModelViewers)).toEqual([]);
 	});
 
-	it('chatTabIdFor matches chatId or href', () => {
+	it('chatTabIdFor matches chat tabs only', () => {
 		const tabs = [
-			{ id: 'a', chatId: 'c1' },
-			{ id: 'b', href: '/c/c2' }
+			{ id: 't', kind: 'terminal', chatId: 'c1' },
+			{ id: 'a', kind: 'chat', chatId: 'c1' }
 		];
 		expect(chatTabIdFor(tabs, 'c1')).toBe('a');
-		expect(chatTabIdFor(tabs, 'c2')).toBe('b');
 		expect(chatTabIdFor(tabs, '')).toBeUndefined();
 		expect(chatTabIdFor(tabs, 'zz')).toBeUndefined();
 	});

@@ -3,7 +3,7 @@
 	import DropdownSub from '$lib/components/common/DropdownSub.svelte';
 	import ChevronRight from '$lib/components/icons/ChevronRight.svelte';
 	import Icon from '$lib/components/chat/FileNav/Icon.svelte';
-	import { recentModelViewers, type ModelViewerRef } from './modelViewer';
+	import { modelViewerTabId, recentModelViewers, type ModelViewerRef } from './modelViewer';
 
 	export let onOpen: (ref: ModelViewerRef) => void;
 	const i18n: any = getContext('i18n');
@@ -20,7 +20,7 @@
 			<span class="min-w-0 flex-1 truncate text-start">{$i18n.t('Model viewer')}</span>
 			<ChevronRight className="size-3.5 shrink-0 text-base-400 rtl:rotate-180" />
 		</button>
-		{#each $recentModelViewers as ref (ref.serverId + ref.versionIds.join('|'))}
+		{#each $recentModelViewers as ref (modelViewerTabId(ref))}
 			<button on:click={() => onOpen(ref)}>
 				<span class="flex-1 truncate text-start">{ref.name}</span>
 			</button>

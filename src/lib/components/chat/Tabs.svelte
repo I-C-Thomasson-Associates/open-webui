@@ -298,6 +298,7 @@
 	// The code block each artifacts tab was last asked to show.
 	let artifactSelections: Record<string, { code: string }> = {};
 	let queuedArtifactCode: { code?: string } | null = null;
+	let newTabMenus: Record<string, boolean> = {};
 	type ChatViewEntry = ReturnType<typeof chatViewEntry>;
 	/**
 	 * Where the tab layout of the current chat stands.
@@ -1090,7 +1091,9 @@
 	$: if (viewReady && $modelViewerRequest) {
 		const { ref, chatId: source } = $modelViewerRequest;
 		modelViewerRequest.set(null);
-		openModelViewer(ref, chatTabIdFor(tabs.tabs, source));
+		// A request from a chat no longer on this page (left mid-load) is dropped.
+		const beside = chatTabIdFor(tabs.tabs, source);
+		if (beside || source === (chatId ?? '')) openModelViewer(ref, beside);
 	}
 	$: if (viewReady && queuedArtifactCode) {
 		const { code } = queuedArtifactCode;
@@ -2919,7 +2922,12 @@
 				{/each}
 			</div>
 			{#if canOpenNewTab && viewReady && !chatLoading}
-				<Dropdown align="start" closeOnSelect onOpenChange={(open) => open && checkGitRoot()}>
+				<Dropdown
+					align="start"
+					closeOnSelect
+					bind:show={newTabMenus[group.id]}
+					onOpenChange={(open) => open && checkGitRoot()}
+				>
 					<button
 						type="button"
 						class="flex items-center justify-center w-7 h-7 rounded-lg text-base-400 hover:text-base-600 dark:hover:text-base-300 transition-colors duration-100 shrink-0"
@@ -2970,7 +2978,13 @@
 										>{$i18n.t('Desktop')}</span
 									><HotkeyHint name="openDesktop" className="ms-auto" /></button
 								>{/if}
-							<ModelViewerMenu onOpen={(ref) => openModelViewer(ref, group.activeId)} />
+							<ModelViewerMenu
+								onOpen={(ref) => {
+									// the submenu renders in a portal, so closeOnSelect never sees its clicks
+									newTabMenus[group.id] = false;
+									openModelViewer(ref, group.activeId);
+								}}
+							/>
 							{#each newTabViews.filter((view) => view.kind !== 'artifacts') as view}
 								<button
 									on:click={() =>

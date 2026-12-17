@@ -287,11 +287,11 @@ export async function applyModelViewerCommand(
 export const modelViewerRequest = writable<{ ref: ModelViewerRef; chatId: string } | null>(null);
 export const requestModelViewer = (ref: ModelViewerRef, chatId = '') =>
 	modelViewerRequest.set({ ref, chatId });
-/** The tab showing this chat, whether a chat tab or a folder page tab (`/c/<id>`). */
+/** The chat tab showing this chat; terminals joined to a folder share its chatId, so match kind too. */
 export const chatTabIdFor = (
-	tabs: { id: string; chatId?: string; href?: string }[],
+	tabs: { id: string; kind: string; chatId?: string }[],
 	chatId: string
-) => (chatId ? tabs.find((t) => t.chatId === chatId || t.href === `/c/${chatId}`)?.id : undefined);
+) => (chatId ? tabs.find((t) => t.kind === 'chat' && t.chatId === chatId)?.id : undefined);
 
 const RECENT_KEY = 'model-viewer-recent';
 const RECENT_MAX = 10;
