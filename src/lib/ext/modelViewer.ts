@@ -282,3 +282,41 @@ export async function applyModelViewerCommand(
 	}
 	return count;
 }
+
+/** Folder chats are embedded without Tabs; they ask the page's Tabs to open the viewer beside their tab. */
+export const modelViewerRequest = writable<{ ref: ModelViewerRef; chatId: string } | null>(null);
+export const requestModelViewer = (ref: ModelViewerRef, chatId = '') =>
+	modelViewerRequest.set({ ref, chatId });
+/** The tab showing this chat, whether a chat tab or a folder page tab (`/c/<id>`). */
+export const chatTabIdFor = (
+	tabs: { id: string; chatId?: string; href?: string }[],
+	chatId: string
+) => (chatId ? tabs.find((t) => t.chatId === chatId || t.href === `/c/${chatId}`)?.id : undefined);
+
+const RECENT_KEY = 'model-viewer-recent';
+const RECENT_MAX = 10;
+function loadRecent(): ModelViewerRef[] {
+	try {
+		const list = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]');
+		return Array.isArray(list)
+			? list
+					.map(parseModelViewerRef)
+					.filter((r): r is ModelViewerRef => !!r)
+					.slice(0, RECENT_MAX)
+			: [];
+	} catch {
+		return [];
+	}
+}
+/** Models that loaded recently, newest first; identifiers only. */
+export const recentModelViewers = writable<ModelViewerRef[]>(loadRecent());
+export function rememberModelViewer(ref: ModelViewerRef) {
+	const id = modelViewerTabId(ref);
+	recentModelViewers.update((list) => {
+		const next = [ref, ...list.filter((r) => modelViewerTabId(r) !== id)].slice(0, RECENT_MAX);
+		try {
+			localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+		} catch {}
+		return next;
+	});
+}

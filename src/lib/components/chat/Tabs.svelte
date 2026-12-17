@@ -141,7 +141,13 @@
 	import { getChatView } from '$lib/apis/chats/view';
 	import SubAgentChatViewer from './SubAgentChatViewer.svelte';
 	import ModelViewer from '$lib/ext/ModelViewer.svelte';
-	import { modelViewerTabId, type ModelViewerRef } from '$lib/ext/modelViewer';
+	import {
+		chatTabIdFor,
+		modelViewerRequest,
+		modelViewerTabId,
+		type ModelViewerRef
+	} from '$lib/ext/modelViewer';
+	import ModelViewerMenu from '$lib/ext/ModelViewerMenu.svelte';
 	import { subAgentViewer, trackSubAgentScope } from './subAgentViewer';
 
 	const i18n = getContext<any>('i18n');
@@ -1058,10 +1064,15 @@
 		);
 	};
 	/** Opens (or focuses) the Model viewer tab for one ACC model beside the chat. */
-	export const openModelViewer = (ref: ModelViewerRef) => {
+	export const openModelViewer = (ref: ModelViewerRef, besideId?: string) => {
 		const id = modelViewerTabId(ref);
 		if (tabs.tabs.some((tab) => tab.id === id)) selectTab(id);
-		else openPanel({ id, kind: 'model-viewer', label: ref.name || 'Model', modelViewer: ref }, true);
+		else
+			openPanel(
+				{ id, kind: 'model-viewer', label: ref.name || 'Model', modelViewer: ref },
+				true,
+				besideId
+			);
 	};
 	const openOverview = (sourceTabId = mainChatTabId) => {
 		if (sourceTabId === mainChatTabId) {
@@ -1076,6 +1087,11 @@
 			sourceTabId
 		});
 	};
+	$: if (viewReady && $modelViewerRequest) {
+		const { ref, chatId: source } = $modelViewerRequest;
+		modelViewerRequest.set(null);
+		openModelViewer(ref, chatTabIdFor(tabs.tabs, source));
+	}
 	$: if (viewReady && queuedArtifactCode) {
 		const { code } = queuedArtifactCode;
 		queuedArtifactCode = null;
@@ -2954,6 +2970,7 @@
 										>{$i18n.t('Desktop')}</span
 									><HotkeyHint name="openDesktop" className="ms-auto" /></button
 								>{/if}
+							<ModelViewerMenu onOpen={(ref) => openModelViewer(ref, group.activeId)} />
 							{#each newTabViews.filter((view) => view.kind !== 'artifacts') as view}
 								<button
 									on:click={() =>

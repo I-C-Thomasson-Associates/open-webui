@@ -4,6 +4,7 @@ import { get } from 'svelte/store';
 import { compile } from 'svelte/compiler';
 import {
 	applyModelViewerCommand,
+	chatTabIdFor,
 	modelViewerCommands,
 	modelViewerTabId,
 	newCommands,
@@ -148,4 +149,52 @@ it('ModelViewer.svelte compiles', () => {
 	const source = readFileSync(new URL('./ModelViewer.svelte', import.meta.url), 'utf8');
 	const { warnings } = compile(source, { filename: 'ModelViewer.svelte', generate: 'client' });
 	expect(warnings).toEqual([]);
+});
+
+describe('recent models and chat tab lookup', () => {
+	const mk = (n: number) => ({
+		serverId: 's',
+		projectId: 'p',
+		versionIds: [`v${n}`],
+		name: `M${n}`
+	});
+	const fresh = async (stored?: string) => {
+		const data: Record<string, string> =
+			stored === undefined ? {} : { 'model-viewer-recent': stored };
+		vi.stubGlobal('localStorage', {
+			getItem: (k: string) => data[k] ?? null,
+			setItem: (k: string, v: string) => (data[k] = v)
+		});
+		vi.resetModules();
+		return { data, mod: await import('./modelViewer') };
+	};
+
+	it('dedupes, caps at 10, newest first, persists', async () => {
+		const { data, mod } = await fresh();
+		for (let i = 0; i < 12; i++) mod.rememberModelViewer(mk(i));
+		mod.rememberModelViewer(mk(5));
+		const list = get(mod.recentModelViewers);
+		expect(list).toHaveLength(10);
+		expect(list.map((r) => r.name).slice(0, 2)).toEqual(['M5', 'M11']);
+		expect(list.filter((r) => r.name === 'M5')).toHaveLength(1);
+		expect(JSON.parse(data['model-viewer-recent'])).toEqual(list);
+	});
+
+	it('load ignores invalid entries and garbage', async () => {
+		const a = await fresh(JSON.stringify([mk(1), { bad: 1 }, 'x']));
+		expect(get(a.mod.recentModelViewers).map((r) => r.name)).toEqual(['M1']);
+		const b = await fresh('{not json');
+		expect(get(b.mod.recentModelViewers)).toEqual([]);
+	});
+
+	it('chatTabIdFor matches chatId or href', () => {
+		const tabs = [
+			{ id: 'a', chatId: 'c1' },
+			{ id: 'b', href: '/c/c2' }
+		];
+		expect(chatTabIdFor(tabs, 'c1')).toBe('a');
+		expect(chatTabIdFor(tabs, 'c2')).toBe('b');
+		expect(chatTabIdFor(tabs, '')).toBeUndefined();
+		expect(chatTabIdFor(tabs, 'zz')).toBeUndefined();
+	});
 });

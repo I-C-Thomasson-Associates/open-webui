@@ -8,6 +8,7 @@
 		loadViewerRuntime,
 		modelViewerCommands,
 		newCommands,
+		rememberModelViewer,
 		type LoadedModel,
 		type ModelViewerRef
 	} from './modelViewer';
@@ -77,6 +78,7 @@
 			}
 			models = loaded;
 			status = 'ready';
+			rememberModelViewer(ref);
 		} catch (e) {
 			status = 'error';
 			error = e instanceof Error ? e.message : String(e);

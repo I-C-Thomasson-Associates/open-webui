@@ -178,6 +178,7 @@
 	import {
 		parseModelViewerCommand,
 		parseModelViewerRef,
+		requestModelViewer,
 		sendModelViewerCommand
 	} from '$lib/ext/modelViewer';
 	import { applyOutletMessage } from '$lib/ext/outlet-sync';
@@ -1699,7 +1700,7 @@
 	const modelViewerEventHandler = (type: string, data: unknown) => {
 		if (type === 'model_viewer:open') {
 			const ref = parseModelViewerRef(data);
-			if (ref) tabs?.openModelViewer(ref);
+			if (ref) requestModelViewer(ref, $chatId);
 		} else if (type === 'model_viewer:command') {
 			const command = parseModelViewerCommand(data);
 			if (command) sendModelViewerCommand(command);
