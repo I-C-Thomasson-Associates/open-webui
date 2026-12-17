@@ -1572,6 +1572,16 @@ Cost lookups never fail a turn: a missing command, timeout or exit leaves usage 
 
 ---
 
+### 36. Pipelines Inlet Filter Skips Live MCP Clients and Tools
+
+**Why:** system tasks (query generation, follow-ups, titles and the rest of `routers/system_model.py`) copy `request.state.metadata` into their payload, including the live connections in `metadata['mcp_clients']` and the tool callables in `metadata['tools']`. Sending that to the Pipelines inlet filter failed with `Object of type MCPClient is not JSON serializable`, so the filter was skipped for those tasks. Upstream bug, present in 0.14.0 and 0.14.1.
+
+**Changes:** `backend/open_webui/routers/pipelines.py` `process_pipeline_inlet_filter` leaves `mcp_clients` and `tools` out of the request body (3 lines; same approach as `utils/tools.py`). Test: `backend/open_webui/ext/test_pipeline_inlet_mcp_clients.py`.
+
+**Upstream Sync Checks:** drop this change once upstream stops sending `mcp_clients` and `tools` to Pipelines filters.
+
+---
+
 ## Deployment Notes
 
 ### Required Configuration

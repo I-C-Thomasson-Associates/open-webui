@@ -83,9 +83,11 @@ async def process_pipeline_inlet_filter(request, payload, user, models):
                 continue
 
             headers = {'Authorization': f'Bearer {key}'}
+            # mcp_clients and tools hold live MCP connections and callables, which can't be sent as JSON.
+            metadata = {k: v for k, v in (payload.get('metadata') or {}).items() if k not in ('mcp_clients', 'tools')}
             request_data = {
                 'user': user,
-                'body': payload,
+                'body': {**payload, 'metadata': metadata},
             }
 
             try:
