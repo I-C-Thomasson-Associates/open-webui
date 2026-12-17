@@ -168,6 +168,8 @@ function upload(overrides: any = {}) {
 			.mockResolvedValue({ path: '/workspace/transcript.txt', size: 20 }),
 		showFileNavDir: { set: vi.fn() },
 		extractContentFromFile: vi.fn().mockResolvedValue('transcript'),
+		isRasterImageContentType: (type: string) => type?.startsWith('image/'),
+		isNativeMedia: () => false,
 		...overrides
 	};
 	// MessageInput reads temporary mode from the chat context store `$temporary`.
@@ -460,15 +462,16 @@ describe('T9 explicit upload success contract', () => {
 		}
 	);
 
-	it('retains an ID-bearing ordinary upload and warns when processing fails', async () => {
+	it('keeps an ID-bearing ordinary upload as an error and warns when processing fails', async () => {
+		// 0.14.1: a processing failure marks the attachment failed (upstream #36121).
 		const stored = { id: 'stored-id', error: 'processing failed', meta: {} };
 		const u = upload({ uploadFile: vi.fn().mockResolvedValue(stored) });
-		expect(await u.uploadFileHandler(transcriptFile())).toBe(true);
+		expect(await u.uploadFileHandler(transcriptFile())).toBe(false);
 		expect(u.context.files).toHaveLength(1);
 		expect(u.context.files[0]).toMatchObject({
 			id: 'stored-id',
-			status: 'uploaded',
-			error: '',
+			status: 'error',
+			error: 'processing failed',
 			file: stored
 		});
 		expect(u.context.files[0].file).toBe(stored);

@@ -29,6 +29,7 @@ function controller() {
 	let onDestroyCallback = () => {};
 	const api = runInNewContext(code, {
 		document,
+		window: { matchMedia: () => ({ matches: false }) },
 		getContext: () => ({}),
 		onDestroy: (cb: () => void) => (onDestroyCallback = cb)
 	});

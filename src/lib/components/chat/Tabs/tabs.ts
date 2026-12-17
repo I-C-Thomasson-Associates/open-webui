@@ -13,8 +13,8 @@ export type TabKind =
 	| 'terminal'
 	| 'browser'
 	| 'desktop'
-	| 'artifacts'
 	| 'preview'
+	| 'source'
 	| 'voice'
 	| 'comments'
 	| 'overview'
@@ -33,10 +33,12 @@ export type Tab = {
 	chatNumber?: number;
 	/** Set only when a new conversation explicitly inherits another chat's context. */
 	parentChatId?: string;
-	/** For an artifacts or Overview tab: the tab of the chat it shows. */
+	/** For a preview or Overview tab: the tab of the chat it shows. */
 	sourceTabId?: string;
 	machineId?: string;
 	terminalNumber?: number;
+	/** Typed into a new terminal once it connects; only set by in-app actions. */
+	initialCommand?: string;
 	path?: string;
 	page?: number | null;
 	sessionId?: string;
@@ -46,7 +48,7 @@ export type Tab = {
 	target?: MachineTarget;
 	browserBaseUrl?: string;
 	context?: MachineContext | null;
-	/** For a preview tab: the cited source it shows. */
+	/** For a source tab: the cited source it shows. */
 	embed?: any;
 	/** For a model-viewer tab: identifiers only; its token is fetched at runtime. */
 	modelViewer?: ModelViewerRef;
@@ -356,7 +358,7 @@ export const fileTabId = (machineId: string, path: string) =>
 export function pageTabKey(url: URL): string | null {
 	if (url.pathname.startsWith('/workspace/functions')) return null;
 	if (
-		!/^\/(?:$|c\/|channels\/|notes(?:\/|$)|tasks(?:\/|$)|automations(?:\/|$)|calendar(?:\/|$)|workspace(?:\/|$)|playground(?:\/|$)|home(?:\/|$))/.test(
+		!/^\/(?:$|c\/|channels\/|notes(?:\/|$)|canvases(?:\/|$)|artifacts(?:\/|$)|library(?:\/|$)|tasks(?:\/|$)|automations(?:\/|$)|calendar(?:\/|$)|workspace(?:\/|$)|playground(?:\/|$))/.test(
 			url.pathname
 		)
 	)

@@ -21,9 +21,11 @@ from fastapi import HTTPException
 from open_webui.ext import terminal_context_authorization as chat_authorization
 from open_webui.models import chats as chats_module, users as users_module
 from open_webui.models.users import UserModel
-from open_webui.utils import access_control, machines, tether
+from open_webui.utils import access_control, auth, machines, tether
 
 SRC = Path(__file__).parents[1] / 'utils' / 'machines' / '__init__.py'
+# Callers passed to _find; upstream 0.14.1 re-reads every user through get_verified_user_by_id.
+_CALLERS: dict = {}
 
 
 def _user(id='u1', role='user'):
@@ -68,10 +70,18 @@ def world(monkeypatch):
     monkeypatch.setattr(access_control, 'has_connection_access', w.access)
     monkeypatch.setattr(tether, 'get_machine_connections', w.connections)
     monkeypatch.setattr(session, 'get_session', AsyncMock(return_value=None))
+
+    async def verified_user(user_id):
+        user = _CALLERS.get(user_id) or await w.users.get_user_by_id(user_id)
+        return user if isinstance(user, UserModel) else None
+
+    _CALLERS.clear()
+    monkeypatch.setattr(auth, 'get_verified_user_by_id', verified_user)
     return w
 
 
 async def _find(user, chat_id=None):
+    _CALLERS[user.id] = user
     return await machines.find_machine_connection(user, 't', {'chat_id': chat_id} if chat_id else {})
 
 

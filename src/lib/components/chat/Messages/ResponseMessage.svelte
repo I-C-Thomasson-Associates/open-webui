@@ -33,7 +33,8 @@
 		formatMessageTimestampFull,
 		removeDetails,
 		removeAllDetails,
-		isInternalMessage
+		isInternalMessage,
+		autoResizeTextarea
 	} from '$lib/utils';
 	import { WEBUI_API_BASE_URL, WEBUI_BASE_URL } from '$lib/constants';
 	import { resolveLocalizedModelName } from '$lib/utils/localizedContent';
@@ -207,7 +208,8 @@
 	export let editCodeBlock = true;
 	export let topPadding = false;
 	export let onInsertToNote: ((content: string) => void) | null = null;
-	export let onOpenArtifacts: ((code?: string) => void) | null = null;
+	export let onOpenPreview: ((code?: string) => void) | null = null;
+	export let onOpenPath: ((path: string, modelId?: string) => void) | null = null;
 	$: embedMessageHandler = createSubAgentBridge(
 		chatId,
 		$user?.id ?? '',
@@ -468,13 +470,7 @@
 		await tick();
 
 		if (!editedOutput && editTextAreaElement) {
-			const messagesContainer = document.getElementById('messages-container');
-			const savedScrollTop = messagesContainer?.scrollTop ?? 0;
-
-			editTextAreaElement.style.height = '';
-			editTextAreaElement.style.height = `${editTextAreaElement.scrollHeight}px`;
-
-			if (messagesContainer) messagesContainer.scrollTop = savedScrollTop;
+			autoResizeTextarea(editTextAreaElement);
 			editTextAreaElement?.focus({ preventScroll: true });
 		}
 	};
@@ -770,7 +766,7 @@
 		<div class={`shrink-0 ltr:mr-2 rtl:ml-2 hidden @lg:flex mt-0.5 `}>
 			<ProfileImage
 				src={`${WEBUI_API_BASE_URL}/models/model/profile/image?id=${model?.id ?? message.model}&lang=${$i18n.language}&v=${model?.info?.updated_at}`}
-				className={'size-7 assistant-message-profile-image rounded-lg!'}
+				className={'size-6 assistant-message-profile-image rounded-lg!'}
 			/>
 		</div>
 
@@ -894,14 +890,7 @@
 										class=" bg-transparent outline-hidden focus-visible:outline-none! w-full resize-none text-[0.90625rem]"
 										bind:value={editedContent}
 										on:input={(e) => {
-											const messagesContainer = document.getElementById('messages-container');
-											const savedScrollTop = messagesContainer?.scrollTop ?? 0;
-											const textarea = e.currentTarget;
-
-											textarea.style.height = '';
-											textarea.style.height = `${textarea.scrollHeight}px`;
-
-											if (messagesContainer) messagesContainer.scrollTop = savedScrollTop;
+											autoResizeTextarea(e.currentTarget);
 										}}
 										on:keydown={(e) => {
 											if (e.isComposing || e.keyCode === 229) return;
@@ -971,13 +960,16 @@
 							id="response-content-container"
 						>
 							{#if message.error !== true}
-								<!-- Mount before the first chunk so artifact detection can recognize new content. -->
+								<!-- Mount before the first chunk so preview detection can recognize new content. -->
 								<!-- always show message contents even if there's an error -->
 								<!-- unless message.error === true which is legacy error handling, where the error message is stored in message.content -->
 								<ContentRenderer
 									id={`${chatId}-${message.id}`}
 									{chatId}
-									{onOpenArtifacts}
+									{onOpenPreview}
+									onOpenPath={onOpenPath && !readOnly && !compactPreview
+										? (path) => onOpenPath?.(path, message.model)
+										: null}
 									messageId={message.id}
 									content={message.content ?? ''}
 									output={message.output}

@@ -5,6 +5,8 @@ These tests execute only selected AST nodes with injected collaborators.
 """
 
 import ast
+import ntpath
+import posixpath
 import asyncio
 import copy
 import hashlib
@@ -69,7 +71,7 @@ def _load(monkeypatch):
     }
     nodes = []
     for node in tree.body:
-        if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == 'OPENAPI_HTTP_METHODS' for target in node.targets):
+        if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id in {'OPENAPI_HTTP_METHODS', 'MACHINE_TAB_TOOLS'} for target in node.targets):
             nodes.append(copy.deepcopy(node))
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in wanted:
             node = copy.deepcopy(node)
@@ -138,6 +140,8 @@ def _load(monkeypatch):
     authorizer.find_machine_connection = AsyncMock(side_effect=find_machine_connection)
     # Same contract as the real helper: only trusted connection context becomes headers.
     authorizer.machine_headers = lambda connection: connection.get('_headers', {})
+    authorizer.needs_content_extraction = lambda path: False
+    authorizer.parse_machine_document = AsyncMock(return_value=None)
     monkeypatch.setitem(sys.modules, 'open_webui.utils.machines', authorizer)
     tunnel = types.ModuleType('open_webui.utils.machines.tunnel')
     tunnel.get_tunnel = AsyncMock()
@@ -643,3 +647,25 @@ async def test_non_saved_chat_ids_still_track_the_session(monkeypatch, chat_id):
     tools, _ = await subject.g['get_machine_tools'](_tool_request(), 'terminal-a', SimpleNamespace(id='u'), {'__metadata__': {'chat_id': chat_id}})
     await tools['run_command']['callable']()
     assert subject.g['execute_tool_server'].await_args.kwargs['headers'].get('X-Session-Id', '') == chat_id
+
+
+@pytest.mark.asyncio
+async def test_read_file_content_extraction_resolves_relative_path_with_per_call_auth(monkeypatch):
+    subject = _load(monkeypatch)
+    machines = sys.modules['open_webui.utils.machines']
+    machines.needs_content_extraction = lambda path: True
+    machines.parse_machine_document = AsyncMock(return_value='text')
+    subject.g.update(posixpath=posixpath, ntpath=ntpath)  # the harness exec's only selected nodes
+    subject.g['get_machine_cwd'].return_value = '/work'
+    subject.config.get.return_value = [_connection(forward_cookies=True, config={'content_extraction': True})]
+    subject.fetch.return_value = Result({'openapi': '3.0.0', 'info': {'title': 't'}, 'paths': {'/read': {'post': {'operationId': 'read_file', 'responses': {'200': {'description': 'ok'}}}}}})
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(redis=None)), cookies={'cookie': 'value'}, state=SimpleNamespace(token=SimpleNamespace(credentials='session-one')))
+    tools, _ = await subject.g['get_machine_tools'](request, 'terminal-a', SimpleNamespace(id='user-a'), {'__metadata__': {'chat_id': 'chat'}})
+    result = await tools['read_file']['callable'](path='doc.pdf')
+    cwd_args = subject.g['get_machine_cwd'].await_args_list[-1].args
+    assert cwd_args[1]['X-User-Id'] == 'user-a'
+    assert cwd_args[1]['X-Session-Id'] == 'chat'
+    assert cwd_args[2] == {'cookie': 'value'}
+    assert machines.parse_machine_document.await_args.args[-1] == '/work/doc.pdf'
+    assert result['path'] == '/work/doc.pdf'
+    subject.g['execute_tool_server'].assert_not_awaited()

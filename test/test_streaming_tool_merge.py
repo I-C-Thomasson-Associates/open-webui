@@ -96,6 +96,8 @@ async def test_centralized_helper_passes_structured_context_and_filters_argument
     blocks = [{'type': 'function_call', 'call_id': 'call_1'}]
     form = {'messages': [{'role': 'user', 'content': 'hi'}]}
     metadata['files'] = [{'id': 'file_1'}]
+    # 0.14.1: unknown args to builtin tools now fail the call; non-builtin tools still drop them.
+    metadata['tools']['test']['type'] = 'external'
     call = {'name': 'test', 'arguments': '{"x":1,"untrusted":2}'}
     params, result, *_ = await execute(form, metadata, None, call, content_blocks=blocks)
     assert params == {'x': 1}

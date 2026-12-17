@@ -29,6 +29,7 @@ from open_webui.ext.terminal_tool_gateway import build_terminal_tool_gateway_see
 from open_webui.ext.terminal_upload_proxy import proxy_terminal_upload
 from open_webui.ext.terminal_discovery_cache import terminal_fingerprint
 from open_webui.events import EVENTS, publish_event
+from open_webui.models.auths import Auths
 from open_webui.models.groups import Groups
 from open_webui.routers.templates import router as templates_router
 from open_webui.utils.access_control import has_connection_access
@@ -436,10 +437,7 @@ async def browser_http(request: Request, server_id: str, sid: str, browser_token
             raise HTTPException(400, 'Invalid file path')
         path = f'files/serve/{file_path}'
     else:
-        page_path = _sanitize_proxy_path(path) if path else ''
-        if page_path is None:
-            raise HTTPException(400, 'Invalid path')
-        path = f'browser/view/{sid}/{data["capability"]}/{page_path}'
+        raise HTTPException(403, 'Browser access denied')
     return await _proxy_machine(
         server_id,
         path,
@@ -488,7 +486,7 @@ async def browser_ws(ws: WebSocket, server_id: str, sid: str, browser_token: str
         user, data = await browser_access(server_id, sid, browser_token)
         connection = await find_machine_connection(user, server_id, browser_context(data), request=ws)
         if (
-            kind not in ('ws', 'stream', 'vnc')
+            kind not in ('stream', 'vnc')
             or data.get('resource') == 'files'
             or not ENABLE_TOOL_SERVERS
             or not connection
@@ -605,9 +603,9 @@ async def proxy_machine(
         request,
         user,
         context={
-            'instance_user_id': request.headers.get('x-terminal-user-id'),
+            'instance_user_id': request.headers.get('x-machine-user-id'),
             'chat_id': request.path_params.get('chat_id') or request.headers.get('x-session-id'),
-            'model_id': request.headers.get('x-terminal-model-id'),
+            'model_id': request.headers.get('x-machine-model-id'),
         },
     )
 
@@ -701,6 +699,17 @@ async def _proxy_machine(server_id, path, request, user, *, context, browser_aut
     if request.method == 'POST' and safe_path == 'files/upload-stream' and base_url.startswith(('http://', 'https://')):
         return await proxy_terminal_upload(request, target_url, headers, cookies)
 
+    if (connection.get('template_id') and safe_path == 'files/preview' and request.method == 'POST') or (
+        safe_path.startswith('browser/sessions') and request.method in ('GET', 'POST', 'PATCH')
+    ):
+        if getattr(request.state, 'auth_type', None) == 'jwt':
+            session_stamp = request.state.claims.get('session_stamp')
+        else:
+            auth = await Auths.get_auth_by_id(user.id)
+            if auth is None:
+                return JSONResponse({'error': 'Invalid token'}, status_code=401)
+            session_stamp = auth.session_stamp
+
     if connection.get('template_id') and safe_path == 'files/preview' and request.method == 'POST':
         browser_token = create_browser_token(
             server_id,
@@ -711,6 +720,7 @@ async def _proxy_machine(server_id, path, request, user, *, context, browser_aut
             headers,
             cookies,
             resource='files',
+            session_stamp=session_stamp,
         )
         base = request.url.path.removesuffix('/files/preview')
         return {'url': f'{base}/browser/view/files/{quote(browser_token, safe="")}/'}
@@ -794,6 +804,7 @@ async def _proxy_machine(server_id, path, request, user, *, context, browser_aut
                     browser_session,
                     headers,
                     cookies,
+                    session_stamp=session_stamp,
                 )
                 response_body = json.dumps(browser_session).encode()
         if port_prefix and 'text/html' in upstream_content_type:

@@ -19,9 +19,8 @@ describe('admin Models init', () => {
 		expect(init).toContain('!isMachine(model.owned_by)');
 	});
 
-	it('keeps tag extraction, selectedTag reset and filtering', () => {
+	it('takes tags from available models and resets a stale tag filter', () => {
 		expect(init).toContain('tags = [...new Set(mergedModels.flatMap(modelTags))].sort()');
-		expect(init).toContain("selectedTag = ''");
-		expect(init).toContain('mergedModels.filter((model) => !selectedTag || modelTags(model).includes(selectedTag))');
+		expect(init).toContain("filters = { ...filters, tag: '' }");
 	});
 });

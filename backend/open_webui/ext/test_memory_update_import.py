@@ -31,7 +31,7 @@ def _request(model=None, embedding=None):
 async def test_memory_import_preserves_metadata_timestamps_and_full_result(monkeypatch):
     applied_operations = []
 
-    async def apply_operations(user_id, operations):
+    async def apply_operations(user_id, operations, folder_id=None):
         applied_operations.extend(operations)
         return [{'status': 'created', 'action': 'add', 'memory': _memory({'legacy': 'value'})}]
 
@@ -73,7 +73,7 @@ async def test_memory_import_preserves_metadata_timestamps_and_full_result(monke
 async def test_memory_update_normalizes_object_model_without_dropping_scalar(monkeypatch, model, expected_model):
     applied_operations = []
 
-    async def apply_operations(user_id, operations):
+    async def apply_operations(user_id, operations, folder_id=None):
         applied_operations.extend(operations)
         return []
 
@@ -117,34 +117,25 @@ async def test_memory_import_rolls_back_created_rows_after_vector_failure(monkey
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ('source', 'readable', 'expected'),
-    [('import', True, 'folder-1'), ('import', False, None), ('tool', True, None)],
-)
-async def test_memory_import_keeps_folder_scope_only_when_readable(monkeypatch, source, readable, expected):
-    # Item 6: exported folder scope survives import only if the user may still read the folder.
-    applied_operations = []
+async def test_memory_import_ignores_exported_folder_scope(monkeypatch):
+    # Folder memories are shared with folder members since 0.14.1, so imports stay account-wide.
+    calls = []
 
-    async def apply_operations(user_id, operations):
-        applied_operations.extend(operations)
+    async def apply_operations(user_id, operations, folder_id=None):
+        calls.append((operations, folder_id))
         return []
-
-    async def check_folder(request, folder_id, user, db):
-        if not readable:
-            raise memories.HTTPException(status_code=403, detail='denied')
-        return SimpleNamespace(id=folder_id)
 
     monkeypatch.setattr(memories, 'check_memories_permission', AsyncMock())
     monkeypatch.setattr(memories, 'get_memory_folder', AsyncMock(return_value=None))
-    monkeypatch.setattr(memories, 'check_folder_read_access', check_folder)
     monkeypatch.setattr(memories.Memories, 'apply_memory_operations', apply_operations)
 
     await memories.update_memories(
         _request(),
         memories.UpdateMemoriesForm(
-            source=source, operations=[{'action': 'add', 'content': 'Remember this', 'folder_id': 'folder-1'}]
+            source='import', operations=[{'action': 'add', 'content': 'Remember this', 'folder_id': 'folder-1'}]
         ),
         SimpleNamespace(id='user-id', role='user'),
     )
 
-    assert applied_operations[0]['folder_id'] == expected
+    operations, folder_id = calls[0]
+    assert folder_id is None and 'folder_id' not in operations[0]

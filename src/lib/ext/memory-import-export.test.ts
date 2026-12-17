@@ -5,19 +5,20 @@ import {
 	normalizeImportPayload
 } from './memory-import-export';
 
-describe('memory export/import folder scope', () => {
-	it('round-trips folder_id and keeps legacy entries account-wide', () => {
-		const exported = buildMemoryExportPayloadV2([
-			{ content: 'scoped', type: 'user', folder_id: 'folder-1' },
-			{ content: 'global', type: 'user' }
-		]);
-		expect(exported.memories.map((m) => m.folder_id)).toEqual(['folder-1', null]);
-
-		const { records } = normalizeImportPayload(exported);
+describe('memory export/import folder_id', () => {
+	it('still imports old exports with folder_id, drops it from ops, and never exports it', () => {
+		const old = {
+			version: 2,
+			memories: [{ content: 'scoped', type: 'user', folder_id: 'folder-1' }]
+		};
+		const { records } = normalizeImportPayload(old);
+		expect(records).toHaveLength(1);
 		const ops = buildAddOperations(records);
-		expect(ops.map((op) => op.folder_id)).toEqual(['folder-1', undefined]);
-		expect(buildAddOperations(normalizeImportPayload(['legacy string']).records)[0].folder_id).toBe(
-			undefined
-		);
+		expect(ops).toHaveLength(1);
+		expect(ops[0]).not.toHaveProperty('folder_id');
+		expect(buildAddOperations(normalizeImportPayload(['legacy string']).records)).toHaveLength(1);
+
+		const exported = buildMemoryExportPayloadV2([{ content: 'x', type: 'user' }]);
+		expect(exported.memories[0]).not.toHaveProperty('folder_id');
 	});
 });

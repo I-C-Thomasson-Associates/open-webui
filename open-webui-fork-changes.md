@@ -6,6 +6,19 @@
 
 The `jp_dev` and `prod` branches are based on Open WebUI with custom modifications for ICT / Salas O'Brien deployment.
 
+### Upstream 0.14.1 integration — local validation (pre-publication)
+
+- Original fork `jp_dev` = `origin/jp_dev`: `5022f5825`. Prior upstream `v0.14.0`: `f8e9e6cef`. Official `v0.14.1`: `1a60bc562b5f002cefe136332f30d54bfefac7c5` (matches `git ls-remote https://github.com/open-webui/open-webui`). 368 upstream commits.
+- Candidate `integrate-v0.14.1`: `git merge --no-ff v0.14.1`. 12 conflicts resolved; one more break found by ruff (`utils/tools.py` content extraction used upstream's `call_headers`/`cks`; now the fork's per-call `operation_headers`/`operation_cookies`).
+- **Upgrade warning (upstream):** schema changes; back up and upgrade all workers together. Folder memories now belong to the folder and are visible to everyone with folder access; Personalization lists only account memories.
+- **Update check (fork, new):** upstream 0.14.0 moved `/api/version/updates` to `update.openwebui.com`, which still reported 0.14.0 a day after 0.14.1 shipped, so "Check for updates" said we were current. `main.py` now calls `ext/version_updates.py`, which reads `api.github.com/repos/open-webui/open-webui/releases/latest` (as before 0.14.0), keeps upstream's response shape (`latest`, `released_at`, `notes`) and caches a success per process for an hour (unauthenticated GitHub allows 60 requests/hour per IP; About calls this for every user).
+- Item 6: imports no longer restore a folder scope. With shared folder memories, restoring an exported folder ID would publish a private memory to the folder's members; imported memories are account memories. `MemoryOperationModel.folder_id` and the frontend `folder_id` import/export handling (`src/lib/ext/memory-import-export.ts`, `memory-ops-api.ts`) removed; old exports with `folder_id` still import.
+- Admin Models: fork hide-unavailable/tag behavior kept; tag state moved to upstream's `filters.tag` (tag filtering itself is now upstream's render-time filter).
+- Capture Audio: upstream now marks uploads whose processing failed as `error` (#36121); a known full-context transcript still counts as uploaded. The filesystem media-upload error path returns `false` (fork boolean contract).
+- Other reconciliations: `ResponseMessage` keeps the sub-agent bridge with upstream's `onOpenPreview`/`onOpenPath`; `Tabs.svelte` keeps model-viewer and sub-agent tabs with upstream's artifacts→preview / preview→source rename and new tab actions; `OnBoarding` keeps listener cleanup plus upstream reduced-motion; images keep normalization plus upstream mask upload; `MessageInput` keeps the machine upload path check with upstream edited-image replacement.
+- Checks: `uv lock --check` and both `requirements*.lock` recompile with no diff (`azure-keyvault-secrets` kept). `backend/open_webui/ext` **269 passed**; the 2 failures are in the untracked local `test_prompt_cache_system_merge.py` (its AST harness misses upstream's new `FILE_CONTEXT_RE`). Root `test/`: 57 passed / 25 failed, same 25 as `jp_dev`. Ruff F821/F811/F823 on touched backend files: same findings as upstream. Vitest **160 passed / 12 files**; production Vite build passed; svelte-check shows no missing-name/export errors in touched files. Local uvicorn on a fresh SQLite DB: migrations ran, `/health` and `/api/version` OK, `/api/version/updates` returned `latest` 0.14.1 from GitHub.
+- Not run: browser UI checks, Docker build, sibling repos (Sub Agent tool, orchestrator, runtime), deployment.
+
 ### Upstream 0.14.0 integration — pending local validation (pre-publication)
 
 **Pre-publication snapshot; not committed, published or deployed.** Historical snapshots below are unchanged.
@@ -1621,3 +1634,4 @@ After merging a newer upstream version, verify:
 - The GPT-Live provider (item 34) is still dispatched through `EXT_PROVIDERS`, skips the transcription-model check, and `realtime.ts` still honours `interrupt: false` on finished transcripts.
 - Agent session cost (item 35) is still added in `utils/agents/pi.py` and `utils/agents/acp.py` through `ext/agent_cost.py`.
 - Chat exceptions retain traceback/chat/model diagnostics and a nonempty fallback (item 30); terminal `/skills` listing failures remain best-effort without swallowing cancellation or changing actual terminal tool failure handling (item 31).
+- `/api/version/updates` still goes through `ext/version_updates.py` (GitHub releases, not `update.openwebui.com`), and "Check for updates" reports the newest release.

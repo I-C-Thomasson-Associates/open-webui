@@ -13,6 +13,7 @@
 		removePlayOnInteraction?.();
 		removePlayOnInteraction = null;
 	}
+	const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 	function playBackgroundVideo() {
 		const video = videoElement;
@@ -48,7 +49,7 @@
 		clearPlayOnInteraction();
 	}
 
-	$: if (show && videoElement) {
+	$: if (show && videoElement && !reducedMotion) {
 		playBackgroundVideo();
 	}
 </script>
@@ -72,7 +73,7 @@
 			bind:this={videoElement}
 			class="absolute inset-0 h-full w-full object-cover"
 			src="/assets/welcome.mp4"
-			autoplay
+			autoplay={!reducedMotion}
 			muted
 			loop
 			playsinline
