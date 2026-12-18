@@ -100,6 +100,7 @@ export class RealtimeCall {
 	private receivingSpeech = '';
 	private savingHistory = 0;
 	private lastPong = 0;
+	private backlogSince = 0;
 	private activeResponse = '';
 	private responseRequested = false;
 	private speakingResponses = new Set<string>();
@@ -206,10 +207,14 @@ export class RealtimeCall {
 	private audioEvent(data: any) {
 		if (data.type === 'input' && this.connected && !this.muted) {
 			// PCM expands by 4/3 in JSON base64; one second is 64 KB on the wire.
+			// Drop frames during a brief network stall; end the call only if it lasts.
 			if ((this.ws?.bufferedAmount ?? 0) > 64000) {
-				this.fail('Microphone connection is more than one second behind.');
+				this.backlogSince ||= Date.now();
+				if (Date.now() - this.backlogSince > 10000)
+					this.fail('Microphone connection is more than ten seconds behind.');
 				return;
 			}
+			this.backlogSince = 0;
 			this.send({
 				type: 'input_audio_buffer.append',
 				audio: btoa(String.fromCharCode(...new Uint8Array(data.pcm)))
@@ -788,6 +793,7 @@ export class RealtimeCall {
 		this.pending = undefined;
 		this.chatContext = '';
 		this.sentSamples = 0;
+		this.backlogSince = 0;
 		this.commands = [];
 		this.speakingResponses.clear();
 		this.interrupted.clear();
