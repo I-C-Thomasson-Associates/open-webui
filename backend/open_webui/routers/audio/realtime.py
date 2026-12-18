@@ -11,6 +11,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from fastapi.security import HTTPAuthorizationCredentials
 from open_webui.config import BYPASS_ADMIN_ACCESS_CONTROL, DEFAULT_REALTIME_CALL_PROMPT_TEMPLATE
 from open_webui.env import AIOHTTP_CLIENT_SESSION_SSL, BYPASS_MODEL_ACCESS_CONTROL, ENABLE_FORWARD_USER_INFO_HEADERS
+from open_webui.ext.realtime_call_auth import get_call_user
 from open_webui.ext.realtime_providers import EXT_PROVIDERS, NO_TRANSCRIPTION_PROVIDERS, validate_base_url
 from open_webui.models.chats import Chats
 from open_webui.models.config import Config
@@ -572,7 +573,7 @@ async def realtime_call(ws: WebSocket):
             # Also limits a call to the provider's one-hour session lifetime.
             for _ in range(60):
                 await asyncio.sleep(60)
-                current = await get_verified_user_by_token(token, via_cookie=via_cookie)
+                current = await get_call_user(token, via_cookie=via_cookie)
                 if not current or not await Config.get('audio.realtime.enabled'):
                     raise ValueError('Call authorization expired')
                 if current.role != 'admin' and not await has_permission(
