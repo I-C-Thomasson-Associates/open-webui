@@ -27,11 +27,15 @@ from open_webui.env import (
     FORWARD_USER_INFO_HEADER_USER_ROLE,
     REDIS_KEY_PREFIX,
 )
+from open_webui.models.auth_sessions import session_deadline
+from open_webui.models.auths import Auths
 from open_webui.models.config import Config
 from open_webui.models.groups import Groups
-from open_webui.models.users import UserModel, Users
+from open_webui.models.users import UserModel
 from open_webui.utils.access_control import has_connection_access
+from open_webui.utils.auth import is_verified_user
 from open_webui.utils.headers import get_custom_headers, include_user_info_headers
+from open_webui.utils.machines import split_template_id
 from open_webui.utils.tools import get_tool_servers, resolve_schema
 
 log = logging.getLogger(__name__)
@@ -122,10 +126,18 @@ async def build_terminal_tool_gateway_seed_headers(
 
     now = int(time.time())
     token = TOKEN_PREFIX + secrets.token_urlsafe(32)
+    claims = getattr(request.state, 'claims', None) or {}
+    if getattr(request.state, 'auth_type', None) == 'jwt':
+        session_stamp, sid = claims.get('session_stamp'), claims.get('sid')
+    else:
+        auth = await Auths.get_auth_by_id(user.id)
+        session_stamp, sid = (auth.session_stamp if auth else None), None
     payload = {
         'user_id': user.id,
         'terminal_id': terminal_id,
         'metadata': metadata or {},
+        'session_stamp': session_stamp,
+        'sid': sid,
         'iat': now,
         'exp': now + TOKEN_TTL_SECONDS,
     }
@@ -150,8 +162,32 @@ async def _validated_user_from_gateway_token(request: Request) -> tuple[UserMode
     if payload is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Invalid or expired terminal tool gateway token')
 
-    user = await Users.get_user_by_id(str(payload.get('user_id', '')))
-    if user is None or user.role not in {'user', 'admin'}:
+    # Like the machine tunnel and view links: turning the machine off or ending the login ends the token.
+    terminal_id = str(payload.get('terminal_id') or '')
+    if terminal_id.startswith('tether:'):
+        # shortcut: only the global Tether switch ends tether tokens, add a per-device check
+        # once the seeding call sites store the instance user.
+        if not await Config.get('tether.enable'):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Terminal tool gateway access is off')
+    else:
+        try:
+            connection_id = split_template_id(terminal_id)[0] if terminal_id.startswith('template:') else terminal_id
+        except HTTPException:
+            connection_id = ''
+        connections = await Config.get('machines.connections', []) or []
+        connection = next((c for c in connections if c.get('id') == connection_id), None)
+        # A deleted machine fails closed: these are bearer tokens held for hours, not a live socket.
+        if connection is None or (
+            not connection.get('enabled', True) or not (connection.get('config') or {}).get('open_webui_access', False)
+        ):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Terminal tool gateway access is off')
+    auth, user, session = await Auths.get_auth_user_session(str(payload.get('user_id', '')), payload.get('sid'))
+    if (
+        auth is None
+        or not is_verified_user(user)
+        or payload.get('session_stamp') != auth.session_stamp
+        or (payload.get('sid') and (session is None or session_deadline(session) <= int(time.time())))
+    ):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail='Invalid terminal tool gateway user')
     return user, payload
 
