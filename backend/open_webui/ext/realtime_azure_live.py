@@ -57,6 +57,7 @@ QUIET_INPUT_MS = 700  # No new words for this long: the user has finished.
 IDLE_MS = 3000  # Neither side speaking.
 DELEGATION_WAIT_MS = 2000
 JITTER_MS = 300
+OUTPUT_STALL_MS = 500  # GPT-Live may omit output silence; after this long, wall time drives the clock.
 SILENCE_LEVEL = 8
 CONTEXT_WAIT = 5
 
@@ -88,6 +89,8 @@ START_ERRORS = {
 CLOSE_REASONS = {
     'expired': 'Call session expired. Start a new call.',
     'content': 'The call was ended by a safety filter.',
+    'connection_lost': 'Voice provider connection was lost. Start a new call.',
+    'remote_hangup': 'Voice provider connection was lost. Start a new call.',
 }
 
 
@@ -164,6 +167,8 @@ class AzureLiveRealtimeAdapter:
         self.seen = deque(maxlen=512)
         self.clock_ms = 0.0
         self.last_audio = time.monotonic()
+        self.last_output = self.last_advance = time.monotonic()
+        self.context_warned = False
         self.turn_id = None
         self.turn_text = ''
         self.turn_ms = 0.0
@@ -193,7 +198,23 @@ class AzureLiveRealtimeAdapter:
         task = asyncio.create_task(coro)
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
+        task.add_done_callback(self._task_done)
         return task
+
+    def _task_done(self, task):
+        # A dead helper task (e.g. the silence feed) would freeze the call without a word.
+        if task.cancelled() or self.closed or (exc := task.exception()) is None:
+            return
+        log.warning('GPT-Live task failed: %s', type(exc).__name__)
+        self._fail(exc)
+
+    def _fail(self, exc):
+        if type(exc) is not ValueError:
+            exc = ValueError('Voice provider connection closed')
+        if not self.closed:
+            if self.events.full():
+                self.events.get_nowait()  # The error must reach the router even when it is behind.
+            self.events.put_nowait(exc)
 
     async def receive_json(self):
         if self.closed and self.events.empty():
@@ -468,11 +489,7 @@ class AzureLiveRealtimeAdapter:
         except Exception as exc:
             if type(exc) is not ValueError:
                 log.info('GPT-Live connection ended: %s', type(exc).__name__)
-                exc = ValueError('Voice provider connection closed')
-            if not self.closed:
-                if self.events.full():
-                    self.events.get_nowait()  # The error must reach the router even when it is behind.
-                self.events.put_nowait(exc)
+            self._fail(exc)
 
     def _event(self, event):  # noqa: C901 - explicit provider event allowlist
         kind = event.get('type') if isinstance(event, dict) else None
@@ -488,6 +505,7 @@ class AzureLiveRealtimeAdapter:
             self._delegation(event.get('delegation') or {})
         elif kind == 'session.started':
             self.started = True
+            self.last_output = self.last_advance = time.monotonic()
             self._spawn(self._silence())
         elif kind == 'error':
             error = event.get('error') or {}
@@ -499,8 +517,17 @@ class AzureLiveRealtimeAdapter:
                 )
             # Rejected appends and moderation cut-offs leave the session running.
             log.warning('GPT-Live error: code=%s param=%s', error.get('code'), error.get('param'))
+        elif kind == 'session.usage.updated':
+            window = event.get('context_window')
+            ratio = window.get('usage_ratio') if isinstance(window, dict) else None
+            if isinstance(ratio, (int, float)) and ratio >= 0.9 and not self.context_warned:  # bool is an int: harmless
+                self.context_warned = True
+                log.info('GPT-Live context %.0f%% full; older history will be summarized', ratio * 100)
         elif kind == 'session.closed':
-            raise ValueError(CLOSE_REASONS.get(event.get('reason'), 'Voice provider connection closed'))
+            reason = event.get('reason')
+            if isinstance(reason, str) and len(reason) <= 64:
+                log.warning('GPT-Live session closed: reason=%s', reason)
+            raise ValueError(CLOSE_REASONS.get(reason, 'Voice provider connection closed'))
 
     async def _silence(self):
         # GPT-Live needs a continuous input timeline; the browser sends nothing while muted.
@@ -509,6 +536,11 @@ class AzureLiveRealtimeAdapter:
             await asyncio.sleep(0.1)
             if time.monotonic() - self.last_audio >= 0.3:
                 await self._send({'type': 'session.input_audio.append', 'audio': silence})
+            now = time.monotonic()
+            if now - self.last_output > OUTPUT_STALL_MS / 1000:
+                # No output deltas: GPT-Live omitted its silence, so wall time advances the clock.
+                ms, self.last_advance = (now - self.last_advance) * 1000, now
+                self._tick(ms)
 
     def _input(self, delta):
         reply = self.reply
@@ -569,12 +601,17 @@ class AzureLiveRealtimeAdapter:
                 raise ValueError
         except (TypeError, ValueError):
             raise ValueError('Invalid provider PCM') from None
-        ms = len(pcm) / 48
-        self.clock_ms += ms
+        # Count silence only after this chunk would finish playing; GPT-Live may send audio in bursts.
+        self.last_output = self.last_advance = max(self.last_output, time.monotonic()) + len(pcm) / 48000
         samples = array.array('h', pcm)
         if sys.byteorder == 'big':
             samples.byteswap()
         loud = bool(samples) and max(max(samples), -min(samples)) > SILENCE_LEVEL
+        self._tick(len(pcm) / 48, loud, pcm)
+
+    def _tick(self, ms, loud=False, pcm=None):
+        """Advance the clock by ms; pcm is None for synthesized silence, which is never forwarded."""
+        self.clock_ms += ms
         quiet_input = self.clock_ms - self.turn_ms
         if self.turn_id and self.reply is None and quiet_input >= IDLE_MS:
             self._complete_turn()
@@ -593,7 +630,7 @@ class AzureLiveRealtimeAdapter:
 
     def _reply_chunk(self, pcm, loud, ms):
         if self.reply is None:
-            if not loud:
+            if not loud or pcm is None:
                 return
             self._open_reply()
         reply = self.reply
@@ -601,7 +638,9 @@ class AzureLiveRealtimeAdapter:
             text, self.pending_text = self.pending_text, ''
             self._reply_text(text)
         reply['quiet'] = 0.0 if loud else reply['quiet'] + ms
-        if reply['lead'] is None:
+        if pcm is None:
+            pass  # Synthesized silence only advances timing.
+        elif reply['lead'] is None:
             self._reply_audio(pcm)
         else:
             reply['lead'].append(pcm)

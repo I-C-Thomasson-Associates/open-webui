@@ -463,6 +463,62 @@ async def test_silence_keeps_input_timeline_running_while_muted():
 
 
 @pytest.mark.asyncio
+async def test_failed_silence_feed_ends_the_call():
+    client, ws, _ = await ready()
+    try:
+
+        async def boom(event):
+            raise TimeoutError
+
+        client._send = boom
+        with pytest.raises(ValueError, match='connection closed'):
+            while True:
+                await asyncio.wait_for(client.receive_json(), 2)
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_reply_closes_without_output_silence():
+    client, ws, p = await ready()
+    try:
+        ws.push(said('Hi.'), *[audio()] * 3)  # Then nothing: the clock must run on wall time.
+        async with asyncio.timeout(2.5):
+            events = await drain(client, p, 'response.done')
+        assert events[0]['type'] == 'response.created'
+        assert not any(e['type'] == 'response.output_audio.delta' and not e['delta'] for e in events)
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_burst_audio_is_not_counted_as_silence_while_playing():
+    client, ws, p = await ready()
+    try:
+        ws.push(said('Hi.'), *[audio()] * 10)  # One second of speech in one burst.
+        await asyncio.sleep(2.4)  # Unfixed, the reply closes ~2.0 s in; fixed, ~3.0 s.
+        events = []
+        while not client.events.empty():
+            events.append(await take(client, p))
+        assert not any(e['type'] == 'response.done' for e in events)
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_delegation_runs_without_output_audio():
+    client, ws, p = await ready()
+    try:
+        ws.push(heard(' Find vendors.'), delegation('d1'))
+        async with asyncio.timeout(2.5):
+            events = await drain(client, p, 'response.done')
+        call = next(e for e in events if e['type'] == 'response.output_item.done')
+        assert call['item']['call_id'] == 'd1'
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     'event,message',
     [
