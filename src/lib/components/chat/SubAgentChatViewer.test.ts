@@ -286,7 +286,7 @@ describe('selected native sidebar controller', () => {
 				scopeMounted: true,
 				chatId: parentId,
 				chatUser: null,
-				$activeChatId: parentId,
+				$subAgentScopeChatId: parentId,
 				$user: { id: 'owner' },
 				$subAgentViewer: { parentId, userId: 'owner', catalog: [], discovery: 'ready' }
 			};
@@ -296,8 +296,7 @@ describe('selected native sidebar controller', () => {
 				{ scopeMounted: false },
 				{ $user: null },
 				{ chatUser: { id: 'other' } },
-				{ $activeChatId: 'other' },
-				{ chatId: 'other' },
+				{ $subAgentScopeChatId: 'other' },
 				{ $subAgentViewer: { parentId, userId: 'other', catalog: [] } }
 			]) {
 				const changed = { ...context, ...changes };
@@ -305,6 +304,19 @@ describe('selected native sidebar controller', () => {
 				expect(changed.showSubAgentsTab).toBe(false);
 			}
 		}
+		// A folder chat opens as a chat tab: scope is that tab's chat, and the main chat's owner does not apply.
+		const folderTab = {
+			showSubAgentsTab: false,
+			scopeMounted: true,
+			chatId: '',
+			chatUser: { id: 'other' },
+			$subAgentScopeChatId: id,
+			$user: { id: 'owner' },
+			$subAgentViewer: { parentId: id, userId: 'owner', catalog: [], discovery: 'ready' }
+		};
+		runInNewContext(expression, folderTab);
+		expect(folderTab.showSubAgentsTab).toBe(true);
+		expect(source).toContain('trackSubAgentScope(subAgentScopeChatId, user)');
 		expect(source).toContain(
 			"{ kind: 'subagents', label: $i18n.t('Sub-agents'), available: showSubAgentsTab }"
 		);

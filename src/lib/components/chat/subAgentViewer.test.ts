@@ -1,4 +1,5 @@
 import { get, writable } from 'svelte/store';
+import { activeChatTabId, chatId, selectedFolder } from '$lib/stores';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	createSubAgentBridge,
@@ -7,6 +8,7 @@ import {
 	parseSubAgentChat,
 	refreshSubAgentCatalog,
 	selectSubAgentChat,
+	subAgentScopeChatId,
 	subAgentViewer,
 	trackSubAgentScope
 } from './subAgentViewer';
@@ -434,7 +436,10 @@ describe('live sub-agent catalog events', () => {
 		const emit = (e: unknown) => (get(store) as any).emit('events', e);
 		emit(event(late, 'other'));
 		emit({ chat_id: parentId, data: { type: 'status', data: late } });
-		emit({ chat_id: parentId, data: { type: 'subagent:catalog', data: { ...late, chatId: '../x' } } });
+		emit({
+			chat_id: parentId,
+			data: { type: 'subagent:catalog', data: { ...late, chatId: '../x' } }
+		});
 		emit(event({ chats: [] }));
 		emit(event({ chats: [late, { chatId: '../bad', title: 'x' }] }));
 		emit(event({ chats: Array.from({ length: 65 }, () => late) }));
@@ -496,9 +501,7 @@ describe('authoritative reconnect refresh', () => {
 		stop = trackSubAgentScope(writable(parentId), writable({ id: 'owner' }), writable(sock));
 	});
 	const emit = (data: unknown) =>
-		handlers.forEach((fn) =>
-			fn({ chat_id: parentId, data: { type: 'subagent:catalog', data } })
-		);
+		handlers.forEach((fn) => fn({ chat_id: parentId, data: { type: 'subagent:catalog', data } }));
 	it('server titles and deletions replace stale state and reselect when the selection vanished', async () => {
 		await settle();
 		selectSubAgentChat(other.chatId);
@@ -558,5 +561,34 @@ describe('authoritative reconnect refresh', () => {
 		await settle();
 		expect(fetchCatalog).toHaveBeenCalledTimes(3);
 		expect(get(subAgentViewer)).toMatchObject({ discovery: 'ready', catalog: [child] });
+	});
+});
+describe('subAgentScopeChatId', () => {
+	it('follows the chat on screen and keeps the last scope on folder non-chat tabs', () => {
+		const stopScope = subAgentScopeChatId.subscribe(() => {});
+		const folder = { id: 'f' } as any;
+		chatId.set(id);
+		activeChatTabId.set('tab');
+		expect(get(subAgentScopeChatId)).toBe(id);
+		chatId.set('');
+		selectedFolder.set(folder);
+		expect(get(subAgentScopeChatId)).toBe('tab');
+		activeChatTabId.set(null);
+		expect(get(subAgentScopeChatId)).toBe('tab');
+		selectedFolder.set({ id: 'other' } as any);
+		expect(get(subAgentScopeChatId)).toBe('');
+		selectedFolder.set(null);
+		expect(get(subAgentScopeChatId)).toBe('');
+		stopScope();
+	});
+	it('does not keep the main chat when its folder page opens', () => {
+		const stopScope = subAgentScopeChatId.subscribe(() => {});
+		activeChatTabId.set(null);
+		chatId.set(id);
+		selectedFolder.set({ id: 'f' } as any);
+		chatId.set('');
+		expect(get(subAgentScopeChatId)).toBe('');
+		selectedFolder.set(null);
+		stopScope();
 	});
 });

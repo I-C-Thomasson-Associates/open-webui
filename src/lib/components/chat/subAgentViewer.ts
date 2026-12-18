@@ -1,7 +1,7 @@
 import { getAccessToken } from '$lib/stores/session';
-import { get, writable, type Readable } from 'svelte/store';
+import { derived, get, writable, type Readable } from 'svelte/store';
 import { getSubAgentChats } from '$lib/ext/subagent-chats-api';
-import { socket } from '$lib/stores';
+import { activeChatTabId, chatId, selectedFolder, socket } from '$lib/stores';
 
 export type SubAgentChat = { chatId: string; title: string };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -15,6 +15,20 @@ const emptyScope = (parentId = '', userId = '', scopeRevision = 0) => ({
 	selectedId: '',
 	openRevision: 0
 });
+// Fork: scope follows the chat on screen. Main chat wins; folder chats open as chat tabs while chatId stays '';
+// inside a folder on a non-chat tab (e.g. Sub-agents itself) the last scope is kept.
+export const subAgentScopeChatId: Readable<string> = (() => {
+	let last = '';
+	let fromTab = false; // Only a folder chat tab's scope is kept; leaving the main chat clears it.
+	let lastFolder: string | undefined;
+	return derived([chatId, activeChatTabId, selectedFolder], ([$chatId, $tab, $folder], set) => {
+		if ($chatId) [last, fromTab] = [$chatId, false];
+		else if ($tab) [last, fromTab] = [$tab, true];
+		else if (!fromTab || !$folder || $folder.id !== lastFolder) last = '';
+		lastFolder = $folder?.id;
+		set(last);
+	});
+})();
 export const subAgentViewer = writable(emptyScope());
 let scopeOwner: symbol | null = null;
 let stopScope: (() => void) | null = null;

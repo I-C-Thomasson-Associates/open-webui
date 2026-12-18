@@ -61,8 +61,7 @@
 		showFileNavPath,
 		selectedMachineId,
 		user,
-		visibleControls,
-		chatId as activeChatId
+		visibleControls
 	} from '$lib/stores';
 
 	import { commentsRequest, resourceQuery } from '$lib/apis/comments';
@@ -159,7 +158,7 @@
 		type ModelViewerRef
 	} from '$lib/ext/modelViewer';
 	import ModelViewerMenu from '$lib/ext/ModelViewerMenu.svelte';
-	import { subAgentViewer, trackSubAgentScope } from './subAgentViewer';
+	import { subAgentScopeChatId, subAgentViewer, trackSubAgentScope } from './subAgentViewer';
 
 	const i18n = getContext<any>('i18n');
 	// Dynamic keys for i18next-parser.
@@ -1824,10 +1823,9 @@
 	$: showSubAgentsTab =
 		scopeMounted &&
 		!!$user?.id &&
-		(!chatUser || chatUser.id === $user.id) &&
-		$subAgentViewer.parentId === (chatId ?? '') &&
-		$subAgentViewer.userId === $user?.id &&
-		$activeChatId === (chatId ?? '');
+		($subAgentScopeChatId !== (chatId ?? '') || !chatUser || chatUser.id === $user.id) &&
+		$subAgentViewer.parentId === $subAgentScopeChatId &&
+		$subAgentViewer.userId === $user?.id;
 	$: if (scopeMounted && handledScopeRevision !== $subAgentViewer.scopeRevision) {
 		handledScopeRevision = $subAgentViewer.scopeRevision;
 		handledOpenRevision = 0;
@@ -2143,7 +2141,7 @@
 	};
 
 	onMount(() => {
-		const stopScope = trackSubAgentScope(activeChatId, user);
+		const stopScope = trackSubAgentScope(subAgentScopeChatId, user);
 		scopeMounted = true;
 		if (appLayout) {
 			appLayout.openPageTab = openPageTab;
@@ -2548,7 +2546,7 @@
 					/>
 				{:else if tab.kind === 'subagents' && showSubAgentsTab}
 					<SubAgentChatViewer
-						parentChatId={chatId ?? ''}
+						parentChatId={$subAgentScopeChatId}
 						visible={panelVisible && visibleTabIds.has(tab.id)}
 					/>
 				{:else if tab.kind === 'model-viewer' && tab.modelViewer}
