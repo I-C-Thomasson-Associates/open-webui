@@ -15,7 +15,7 @@ export const getUserUsageLimit = async (token: string): Promise<UserUsageLimitRe
 		method: 'GET',
 		headers: {
 			'Content-Type': 'application/json',
-			Authorization: `Bearer ${token}`
+			...(token && { authorization: `Bearer ${token}` })
 		}
 	})
 		.then(async (res) => {

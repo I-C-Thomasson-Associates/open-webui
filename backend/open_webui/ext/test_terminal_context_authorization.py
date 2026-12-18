@@ -16,6 +16,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from multidict import CIMultiDict
 from fastapi import HTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
@@ -26,7 +27,7 @@ from open_webui.ext.terminal_discovery_cache import terminal_fingerprint
 
 
 def _connection(**extra):
-    return {'id': 'terminal-id', 'url': 'http://terminal.example', 'key': 'private-key', 'auth_type': 'bearer', **extra}
+    return {'id': 'terminal-id', 'url': 'http://terminal.example', 'key': 'private-key', 'auth_type': 'bearer', 'config': {'open_webui_access': True}, **extra}
 
 
 def _load_terminal_ingress():
@@ -43,7 +44,7 @@ def _load_terminal_ingress():
         '_watch_terminal_access',
         'socket_metadata',
     }
-    constant_names = {'ADMIN_API_PATHS', 'STREAMING_CONTENT_TYPES', 'STRIPPED_RESPONSE_HEADERS'}
+    constant_names = {'ADMIN_API_PATHS', 'BLOCKED_PATHS', 'STREAMING_CONTENT_TYPES', 'STRIPPED_RESPONSE_HEADERS'}
     nodes = []
     for node in source.body:
         if (
@@ -89,7 +90,9 @@ def _load_terminal_ingress():
         'BackgroundTask': object,
         'ClientDisconnect': type('ClientDisconnect', (Exception,), {}),
         'RelayInterrupted': type('RelayInterrupted', (Exception,), {}),
-        'CIMultiDict': dict,
+        'CIMultiDict': CIMultiDict,
+        # Native bearer wins; the cookie path needs a same-origin handshake, which fakes don't model.
+        'socket_token': AsyncMock(side_effect=lambda ws, bearer: bearer or None),
         're': __import__('re'),
         'json': json,
         'aiohttp': SimpleNamespace(ClientTimeout=lambda **kwargs: None, ClientConnectionError=ConnectionError),
@@ -126,7 +129,7 @@ class _WebSocket:
         self.payload = payload
         self.app = SimpleNamespace(state=SimpleNamespace(redis=None))
         self.closed = []
-        self.state = SimpleNamespace()
+        self.state = SimpleNamespace(auth={})
 
     async def receive_text(self):
         return json.dumps(self.payload)
@@ -182,6 +185,17 @@ async def test_http_upload_stream_gets_gateway_seed_session_and_trusted_machine_
     assert headers['Authorization'] == 'Bearer private-key'
     seed_args = ingress.globals['build_terminal_tool_gateway_seed_headers'].await_args.args
     assert seed_args[2:] == ('terminal-id', {'chat_id': 'owner-chat'})
+
+
+@pytest.mark.asyncio
+async def test_http_upload_stream_skips_gateway_seed_when_open_webui_access_off():
+    ingress = _load_terminal_ingress()
+    ingress.globals['find_machine_connection'].return_value = _connection(config={})
+
+    await ingress.proxy_machine('terminal-id', 'files/upload-stream', _request('owner-chat'), USER)
+
+    assert 'X-Gateway' not in ingress.globals['proxy_terminal_upload'].await_args.args[2]
+    ingress.globals['build_terminal_tool_gateway_seed_headers'].assert_not_awaited()
 
 
 @pytest.mark.asyncio

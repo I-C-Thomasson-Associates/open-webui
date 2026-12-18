@@ -151,7 +151,7 @@ def _load(monkeypatch):
 
 
 def _connection(id='terminal-a', **extra):
-    value = {'id': id, 'url': 'https://orchestrator.example', 'key': 'discovery-secret', 'enabled': True, 'auth_type': 'bearer', 'config': {}}
+    value = {'id': id, 'url': 'https://orchestrator.example', 'key': 'discovery-secret', 'enabled': True, 'auth_type': 'bearer', 'config': {'open_webui_access': True}}
     value.update(extra)
     return value
 
@@ -360,6 +360,17 @@ async def test_generated_callable_rechecks_access_without_upstream_io(monkeypatc
     subject.g['persist_terminal_file_to_platform'].assert_not_awaited()
     subject.g['transfer_platform_file_to_terminal'].assert_not_awaited()
     subject.gateway.build_terminal_tool_gateway_seed_headers.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_gateway_seed_skipped_when_open_webui_access_off(monkeypatch):
+    subject = _load(monkeypatch)
+    subject.config.get.return_value = [_connection(config={})]
+    subject.fetch.return_value = Result(_openapi())
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(redis=None)), cookies={}, state=SimpleNamespace(token=SimpleNamespace(credentials='s')))
+    tools, _ = await subject.g['get_machine_tools'](request, 'terminal-a', SimpleNamespace(id='u'), {'__metadata__': {'chat_id': 'saved'}})
+    await tools['run_command']['callable']()
+    subject.gateway.build_terminal_tool_gateway_seed_headers.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -657,7 +668,7 @@ async def test_read_file_content_extraction_resolves_relative_path_with_per_call
     machines.parse_machine_document = AsyncMock(return_value='text')
     subject.g.update(posixpath=posixpath, ntpath=ntpath)  # the harness exec's only selected nodes
     subject.g['get_machine_cwd'].return_value = '/work'
-    subject.config.get.return_value = [_connection(forward_cookies=True, config={'content_extraction': True})]
+    subject.config.get.return_value = [_connection(forward_cookies=True, config={'content_extraction': True, 'open_webui_access': True})]
     subject.fetch.return_value = Result({'openapi': '3.0.0', 'info': {'title': 't'}, 'paths': {'/read': {'post': {'operationId': 'read_file', 'responses': {'200': {'description': 'ok'}}}}}})
     request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(redis=None)), cookies={'cookie': 'value'}, state=SimpleNamespace(token=SimpleNamespace(credentials='session-one')))
     tools, _ = await subject.g['get_machine_tools'](request, 'terminal-a', SimpleNamespace(id='user-a'), {'__metadata__': {'chat_id': 'chat'}})
@@ -669,3 +680,10 @@ async def test_read_file_content_extraction_resolves_relative_path_with_per_call
     assert machines.parse_machine_document.await_args.args[-1] == '/work/doc.pdf'
     assert result['path'] == '/work/doc.pdf'
     subject.g['execute_tool_server'].assert_not_awaited()
+
+    # Upstream v0.14.2: extraction needs an explicit admin opt-in (open_webui_access defaults off).
+    machines.parse_machine_document.reset_mock()
+    subject.config.get.return_value = [_connection(forward_cookies=True, config={'content_extraction': True})]
+    tools, _ = await subject.g['get_machine_tools'](request, 'terminal-a', SimpleNamespace(id='user-a'), {'__metadata__': {'chat_id': 'chat'}})
+    await tools['read_file']['callable'](path='doc.pdf')
+    machines.parse_machine_document.assert_not_awaited()

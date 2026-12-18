@@ -19,9 +19,9 @@ import pytest
 from fastapi import HTTPException
 
 from open_webui.ext import terminal_context_authorization as chat_authorization
-from open_webui.models import chats as chats_module, users as users_module
+from open_webui.models import chats as chats_module, config as config_module, users as users_module
 from open_webui.models.users import UserModel
-from open_webui.utils import access_control, auth, machines, tether
+from open_webui.utils import access_control, auth, machines
 
 SRC = Path(__file__).parents[1] / 'utils' / 'machines' / '__init__.py'
 # Callers passed to _find; upstream 0.14.1 re-reads every user through get_verified_user_by_id.
@@ -68,7 +68,7 @@ def world(monkeypatch):
     monkeypatch.setattr(chat_authorization, 'ENABLE_ADMIN_CHAT_ACCESS', False)
     monkeypatch.setattr(users_module, 'Users', w.users)
     monkeypatch.setattr(access_control, 'has_connection_access', w.access)
-    monkeypatch.setattr(tether, 'get_machine_connections', w.connections)
+    monkeypatch.setattr(config_module.Config, 'get', staticmethod(lambda key, default=None, **_: w.connections(key)))
     monkeypatch.setattr(session, 'get_session', AsyncMock(return_value=None))
 
     async def verified_user(user_id):
@@ -110,6 +110,7 @@ async def test_disabled_inaccessible_or_missing_terminal_is_not_found(world, cas
 async def test_single_accessible_connection_resolves_without_chat(world):
     assert await _find(_user()) == _conn()
     world.chats.get_accessible_chat_by_id.assert_not_awaited()
+    world.connections.assert_awaited_once_with('machines.connections')
 
 
 @pytest.mark.asyncio
@@ -162,7 +163,7 @@ async def test_foreign_chat_with_terminal_write_access_reaches_owner_instance(wo
     connection = await _find(_user('manager'), 'chat-1')
 
     assert connection['instance_user_id'] == 'owner'
-    assert world.connections.await_args.args[0].id == 'owner'
+    assert world.access.await_args.args[0].id == 'owner'
 
 
 @pytest.mark.asyncio

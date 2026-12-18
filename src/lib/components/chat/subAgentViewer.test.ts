@@ -10,6 +10,8 @@ import {
 	subAgentViewer,
 	trackSubAgentScope
 } from './subAgentViewer';
+const session = vi.hoisted(() => ({ token: 'private-token' }));
+vi.mock('$lib/stores/session', () => ({ getAccessToken: () => session.token }));
 const id = '12345678-1234-1234-1234-123456789abc';
 let stop: (() => void) | undefined;
 afterEach(() => {
@@ -25,7 +27,7 @@ describe('saved sub-agent catalog discovery', () => {
 	let fetchCatalog: ReturnType<typeof vi.fn>;
 	beforeEach(() => {
 		vi.stubGlobal('window', {});
-		vi.stubGlobal('localStorage', { token: 'private-token' });
+		session.token = 'private-token';
 		fetchCatalog = vi.fn().mockResolvedValue({ ok: true, json: async () => [child] });
 		vi.stubGlobal('fetch', fetchCatalog);
 	});
@@ -176,7 +178,7 @@ describe('saved sub-agent catalog discovery', () => {
 			});
 		}
 	);
-	it('does not fetch for unsaved/non-UUID parents, missing user/token or SSR', async () => {
+	it('does not fetch for unsaved/non-UUID parents, missing user or SSR', async () => {
 		for (const parent of ['', 'temporary:session', 'local:session', 'channel:id', '../bad']) {
 			stop = trackSubAgentScope(writable(parent), writable({ id: 'owner' }));
 			expect(get(subAgentViewer).discovery).toBe('idle');
@@ -187,10 +189,12 @@ describe('saved sub-agent catalog discovery', () => {
 		await settle();
 		expect(fetchCatalog).not.toHaveBeenCalled();
 		vi.stubGlobal('window', {});
-		vi.stubGlobal('localStorage', { token: '' });
+		session.token = '';
 		await refreshSubAgentCatalog();
-		expect(fetchCatalog).not.toHaveBeenCalled();
-		expect(get(subAgentViewer).discovery).toBe('error');
+		expect(fetchCatalog).toHaveBeenCalledWith(
+			expect.any(String),
+			expect.objectContaining({ headers: { Accept: 'application/json' } })
+		);
 	});
 	it('a stale rejection cannot clear a new scope request or permit overlapping retries', async () => {
 		let reject!: (error: Error) => void;
@@ -366,7 +370,7 @@ describe('live sub-agent catalog events', () => {
 	let fetchCatalog: ReturnType<typeof vi.fn>;
 	beforeEach(() => {
 		vi.stubGlobal('window', {});
-		vi.stubGlobal('localStorage', { token: 'private-token' });
+		session.token = 'private-token';
 		fetchCatalog = vi.fn().mockResolvedValue(json([]));
 		vi.stubGlobal('fetch', fetchCatalog);
 	});
@@ -481,7 +485,7 @@ describe('authoritative reconnect refresh', () => {
 	let handlers: Set<(...args: any[]) => void>;
 	beforeEach(() => {
 		vi.stubGlobal('window', {});
-		vi.stubGlobal('localStorage', { token: 'private-token' });
+		session.token = 'private-token';
 		fetchCatalog = vi.fn().mockResolvedValue(json([child, other]));
 		vi.stubGlobal('fetch', fetchCatalog);
 		handlers = new Set();

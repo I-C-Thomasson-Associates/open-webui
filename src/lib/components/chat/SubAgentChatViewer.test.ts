@@ -38,7 +38,7 @@ function controller(fetchChat: (...args: any[]) => any) {
 		getChatById: fetchChat,
 		$user: { id: 'owner' },
 		$subAgentViewer: { parentId: 'parent', userId: 'owner', selectedId: id, scopeRevision: 1 },
-		localStorage: { token: 'private-token' },
+		getAccessToken: () => 'private-token',
 		onMount: () => {},
 		onDestroy: (callback: () => void) => {
 			destroy = callback;
@@ -115,15 +115,12 @@ describe('selected native sidebar controller', () => {
 		await settle();
 		expect(viewer.getSelection().chat.id).toBe(secondId);
 	});
-	it('denies unauthenticated fetches and unrelated records, with retry after failure', async () => {
+	it('denies unrelated records, with retry after failure', async () => {
 		const fetchChat = vi.fn().mockResolvedValue({ ...saved, user_id: 'other' });
 		const viewer = controller(fetchChat);
-		viewer.context.localStorage.token = '';
 		viewer.select();
 		await settle();
-		expect(fetchChat).not.toHaveBeenCalled();
 		expect(viewer.getSelection().error).toContain('unavailable');
-		viewer.context.localStorage.token = 'private-token';
 		await viewer.refresh(viewer.getSelection());
 		expect(viewer.getSelection().chat).toBeNull();
 		fetchChat.mockResolvedValue(saved);

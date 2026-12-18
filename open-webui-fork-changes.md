@@ -6,6 +6,20 @@
 
 The `jp_dev` and `prod` branches are based on Open WebUI with custom modifications for ICT / Salas O'Brien deployment.
 
+### Upstream 0.14.2 integration — local validation (pre-publication)
+
+**Pre-publication snapshot; not committed, published or deployed.**
+
+- Original fork `jp_dev` = `origin/jp_dev`: `f6ed21bd4f`. Prior upstream `v0.14.1`: `1a60bc562b`. Official lightweight `v0.14.2`: `e18db2e4badac10eb50c219483694b6cccf1faea` (matches `git ls-remote https://github.com/open-webui/open-webui`; no signature check). 136 upstream commits.
+- Candidate `integrate-v0.14.2`: `git merge --no-commit --no-ff v0.14.2`. 2 conflicts: `utils/machines/__init__.py` (upstream tether/`Config` lookup split kept; the fork's 409 "Ambiguous machine ID" check now applies to the `Config` list) and `en-US/translation.json` (upstream's, which now fills values; the one fork-only key was unused). One Alembic head (`a8c3e5f2d917`, nonce table).
+- **Upgrade warning (upstream):** security fixes (unlisted) and a schema change; back up and upgrade all workers together.
+- **Browser auth moved to cookies (upstream):** `localStorage.token` no longer exists. Fork frontend code (items 6, 8, 13, 26, 32) now passes `getAccessToken()` from `$lib/stores/session` and its API helpers add `Authorization` only when a token exists; otherwise a browser session sent `Bearer undefined` and got 401. The sub-agent viewer no longer refuses to fetch without a token (backend auth and ownership checks remain). The unused frontend `addMemoriesBatch` was removed.
+- Item 15: edit-image decoding uses upstream's `IMAGE_FORMATS` allowlist (#36601).
+- Item 25: upstream #36677 `can_use_session_machine` now runs after the fork check, so a reply on another user's chat never reuses that owner's agent-session machine (stricter; accepted by the user).
+- **Machines (upstream #36606):** "Open WebUI Access" is off by default per connection. Until an admin enables it, there is no `/tunnel` (the `owui` command cannot reach Open WebUI) and `read_file` skips PDF/DOCX text extraction. The fork tool gateway (item 11) does not use the tunnel, but its URL/token are now seeded only when Open WebUI Access is on. Existing connections lack the key, so after deploy the gateway stays off for Config, SSH, local, managed and template machines until an admin turns it on (tether machines always have it).
+- Checks: `uv lock --check` passes; `requirements*.txt`, both `.lock` files, `pyproject.toml` and `uv.lock` equal upstream's plus `azure-keyvault-secrets` only (lock recompile not run: needs network). `backend/open_webui/ext` **272 passed** (harness updates for upstream's `BLOCKED_PATHS`, `socket_token`, `Config` lookup and `open_webui_access`). Root `test/`: 57 passed / 25 failed, the same 25 as `jp_dev`. Ruff F821/F811/F823/F401 on touched backend files: no new findings versus `jp_dev` and upstream. Vitest **160 passed / 12 files**; production Vite build passed; svelte-check missing-name/export errors only in files identical to upstream. Local uvicorn on a fresh SQLite DB: migrations ran, `/health`, `/ready`, `/health/db`, `/api/version` and `/` 200; cookie-only requests to `/api/v1/usage/limit` and `/api/v1/memories/` 200 (`Bearer undefined` 401).
+- Not run: backend `.venv` sync to upstream's bumped PyJWT/authlib/joserfc/sentence-transformers (tests ran on the older installed versions), browser UI checks, Docker build, `/api/version/updates` live call, deployment.
+
 ### Upstream 0.14.1 integration — local validation (pre-publication)
 
 - Original fork `jp_dev` = `origin/jp_dev`: `5022f5825`. Prior upstream `v0.14.0`: `f8e9e6cef`. Official `v0.14.1`: `1a60bc562b5f002cefe136332f30d54bfefac7c5` (matches `git ls-remote https://github.com/open-webui/open-webui`). 368 upstream commits.
@@ -672,6 +686,7 @@ An older commit enforced HTTPS-only targets, but current source no longer enforc
 
 - Terminal sessions can call configured tool servers through Open WebUI.
 - Terminal sessions receive seeded gateway URL/token headers.
+- Gateway URL/token are seeded only when the machine's Open WebUI Access setting is on (since the 0.14.2 integration).
 - OpenAPI specifications are used for endpoint discovery.
 - Requests are restricted by configured path and HTTP method allowlists.
 - Paths are sanitized before forwarding.
@@ -1645,3 +1660,4 @@ After merging a newer upstream version, verify:
 - Agent session cost (item 35) is still added in `utils/agents/pi.py` and `utils/agents/acp.py` through `ext/agent_cost.py`.
 - Chat exceptions retain traceback/chat/model diagnostics and a nonempty fallback (item 30); terminal `/skills` listing failures remain best-effort without swallowing cancellation or changing actual terminal tool failure handling (item 31).
 - `/api/version/updates` still goes through `ext/version_updates.py` (GitHub releases, not `update.openwebui.com`), and "Check for updates" reports the newest release.
+- Fork frontend code gets its token from `getAccessToken()` and sends `Authorization` only when it is nonempty (`git grep localStorage.token -- src` is empty).

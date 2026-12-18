@@ -1,3 +1,4 @@
+import { getAccessToken } from '$lib/stores/session';
 import { get, writable, type Readable } from 'svelte/store';
 import { getSubAgentChats } from '$lib/ext/subagent-chats-api';
 import { socket } from '$lib/stores';
@@ -65,7 +66,7 @@ export async function refreshSubAgentCatalog(queue = false) {
 	const quiet = scope.discovery === 'ready';
 	if (!quiet) subAgentViewer.update((state) => ({ ...state, discovery: 'loading' }));
 	try {
-		const result = await getSubAgentChats(localStorage.token, scope.parentId, request.signal);
+		const result = await getSubAgentChats(getAccessToken(), scope.parentId, request.signal);
 		if (!current()) return;
 		if (!Array.isArray(result)) throw new Error('Unavailable');
 		const parsed = result.map(parseSubAgentChat);

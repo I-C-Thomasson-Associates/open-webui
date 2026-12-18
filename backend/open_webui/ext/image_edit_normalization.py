@@ -7,6 +7,8 @@ import uuid
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from open_webui.utils.validate import IMAGE_FORMATS
+
 
 def _has_alpha(image: Image.Image) -> bool:
     return image.mode in {"RGBA", "LA"} or (image.mode == "P" and "transparency" in image.info)
@@ -24,7 +26,7 @@ def _normalize_data_url_to_png_bytes(data_url: str) -> bytes:
         raise ValueError("Invalid base64 image payload") from exc
 
     try:
-        with Image.open(io.BytesIO(source_bytes)) as image:
+        with Image.open(io.BytesIO(source_bytes), formats=IMAGE_FORMATS) as image:
             normalized = ImageOps.exif_transpose(image)
             target_mode = "RGBA" if _has_alpha(normalized) else "RGB"
             if normalized.mode != target_mode:

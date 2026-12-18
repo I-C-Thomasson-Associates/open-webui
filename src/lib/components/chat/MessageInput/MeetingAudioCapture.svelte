@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import { getContext, onDestroy, onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import fileSaver from 'file-saver';
@@ -122,7 +123,7 @@
 			try {
 				try {
 					return await transcribeCaptureAudio(
-						localStorage.token,
+						getAccessToken(),
 						file,
 						$settings?.audio?.stt?.language,
 						{ diarize }
@@ -130,7 +131,7 @@
 				} catch (error: any) {
 					if (!cancelled && !destroyed && (error?.status === 404 || error?.status === 501)) {
 						return await transcribeAudio(
-							localStorage.token,
+							getAccessToken(),
 							file,
 							$settings?.audio?.stt?.language,
 							{

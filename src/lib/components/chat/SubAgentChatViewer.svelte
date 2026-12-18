@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import { onDestroy, onMount, tick } from 'svelte';
 	import { getChatById } from '$lib/apis/chats';
 	import { socket, user } from '$lib/stores';
@@ -82,8 +83,7 @@
 		pending = false;
 		const wasRunning = running(entry);
 		try {
-			const token = localStorage.token;
-			if (!token) throw new Error('Unavailable');
+			const token = getAccessToken();
 			const chat = await getChatById(token, entry.id);
 			if (!current(entry)) return;
 			if (!isOwnedSubAgentChat(chat, entry.id, entry.ownerId, entry.parentId))

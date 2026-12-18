@@ -79,7 +79,7 @@ function capture(overrides: any = {}) {
 		$i18n: { t: translate },
 		$config: {},
 		$settings: {},
-		localStorage: { token: 'test' },
+		getAccessToken: () => 'test',
 		navigator: {
 			mediaDevices: {
 				getDisplayMedia: vi.fn().mockResolvedValue(stream()),
@@ -155,7 +155,7 @@ function upload(overrides: any = {}) {
 		chatId: '',
 		machineContext: null,
 		machineIdOf: (item: any) => item?.machine_id,
-		localStorage: { token: 'test' },
+		getAccessToken: () => 'test',
 		console: { ...console, log: vi.fn(), warn: vi.fn() },
 		uploadFile: vi.fn().mockResolvedValue({ id: 'uploaded-id', meta: {} }),
 		selectedModels: ['model'],

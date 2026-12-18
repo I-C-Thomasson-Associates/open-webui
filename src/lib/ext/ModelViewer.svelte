@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { getAccessToken } from '$lib/stores/session';
 	import { getContext, onDestroy, onMount } from 'svelte';
 	import { get } from 'svelte/store';
 	import Spinner from '$lib/components/common/Spinner.svelte';
@@ -26,7 +27,7 @@
 	let applying: Promise<unknown> = Promise.resolve();
 	let destroyed = false;
 	// Tokens live only in memory (modelViewer.ts and Autodesk's viewer), never in chat or tab state.
-	const fetchToken = () => getViewerToken(localStorage.token, ref);
+	const fetchToken = () => getViewerToken(getAccessToken(), ref);
 
 	const open = async () => {
 		status = 'loading';
