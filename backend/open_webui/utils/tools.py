@@ -2085,9 +2085,7 @@ async def get_machine_tools(
         try:
             from open_webui.ext.terminal_tool_gateway import build_terminal_tool_gateway_seed_headers
 
-            # shortcut: a gateway token already issued stays valid until TOKEN_TTL_SECONDS (4h) if access is turned off later, upgrade if immediate revocation is needed.
-            if (fresh.get('config') or {}).get('open_webui_access', False):
-                fresh_headers.update(await build_terminal_tool_gateway_seed_headers(request, user, machine_id, metadata))
+            fresh_headers.update(await build_terminal_tool_gateway_seed_headers(request, user, machine_id, metadata, fresh))
         except Exception:
             # Gateway seeding is optional, but no exception details are safe
             # to log because forwarded headers can contain credentials.

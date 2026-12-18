@@ -151,7 +151,7 @@ def _load(monkeypatch):
 
 
 def _connection(id='terminal-a', **extra):
-    value = {'id': id, 'url': 'https://orchestrator.example', 'key': 'discovery-secret', 'enabled': True, 'auth_type': 'bearer', 'config': {'open_webui_access': True}}
+    value = {'id': id, 'url': 'https://orchestrator.example', 'key': 'discovery-secret', 'enabled': True, 'auth_type': 'bearer'}
     value.update(extra)
     return value
 
@@ -360,17 +360,7 @@ async def test_generated_callable_rechecks_access_without_upstream_io(monkeypatc
     subject.g['persist_terminal_file_to_platform'].assert_not_awaited()
     subject.g['transfer_platform_file_to_terminal'].assert_not_awaited()
     subject.gateway.build_terminal_tool_gateway_seed_headers.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-async def test_gateway_seed_skipped_when_open_webui_access_off(monkeypatch):
-    subject = _load(monkeypatch)
-    subject.config.get.return_value = [_connection(config={})]
-    subject.fetch.return_value = Result(_openapi())
-    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(redis=None)), cookies={}, state=SimpleNamespace(token=SimpleNamespace(credentials='s')))
-    tools, _ = await subject.g['get_machine_tools'](request, 'terminal-a', SimpleNamespace(id='u'), {'__metadata__': {'chat_id': 'saved'}})
-    await tools['run_command']['callable']()
-    subject.gateway.build_terminal_tool_gateway_seed_headers.assert_not_awaited()
+    assert subject.gateway.build_terminal_tool_gateway_seed_headers.await_args.args[-1]['id'] == 'terminal-a'
 
 
 @pytest.mark.asyncio

@@ -119,7 +119,10 @@ async def build_terminal_tool_gateway_seed_headers(
     user: UserModel,
     terminal_id: str = '',
     metadata: dict[str, Any] | None = None,
+    connection: dict | None = None,
 ) -> dict[str, str]:
+    if not ((connection or {}).get('config') or {}).get('open_webui_access', False):
+        return {}
     webui_url = str(await Config.get('webui.url') or '').rstrip('/')
     if not webui_url:
         return {}

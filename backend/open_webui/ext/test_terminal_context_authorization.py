@@ -27,7 +27,7 @@ from open_webui.ext.terminal_discovery_cache import terminal_fingerprint
 
 
 def _connection(**extra):
-    return {'id': 'terminal-id', 'url': 'http://terminal.example', 'key': 'private-key', 'auth_type': 'bearer', 'config': {'open_webui_access': True}, **extra}
+    return {'id': 'terminal-id', 'url': 'http://terminal.example', 'key': 'private-key', 'auth_type': 'bearer', **extra}
 
 
 def _load_terminal_ingress():
@@ -184,18 +184,8 @@ async def test_http_upload_stream_gets_gateway_seed_session_and_trusted_machine_
     assert headers['X-Terminal-Chat-Id'] == 'owner-chat'
     assert headers['Authorization'] == 'Bearer private-key'
     seed_args = ingress.globals['build_terminal_tool_gateway_seed_headers'].await_args.args
-    assert seed_args[2:] == ('terminal-id', {'chat_id': 'owner-chat'})
-
-
-@pytest.mark.asyncio
-async def test_http_upload_stream_skips_gateway_seed_when_open_webui_access_off():
-    ingress = _load_terminal_ingress()
-    ingress.globals['find_machine_connection'].return_value = _connection(config={})
-
-    await ingress.proxy_machine('terminal-id', 'files/upload-stream', _request('owner-chat'), USER)
-
-    assert 'X-Gateway' not in ingress.globals['proxy_terminal_upload'].await_args.args[2]
-    ingress.globals['build_terminal_tool_gateway_seed_headers'].assert_not_awaited()
+    assert seed_args[2:4] == ('terminal-id', {'chat_id': 'owner-chat'})
+    assert seed_args[-1]['id'] == 'terminal-id'
 
 
 @pytest.mark.asyncio

@@ -30,7 +30,7 @@ def setup(monkeypatch, machines=(MACHINE,), session_stamp='stamp', session=True,
 
 async def validate(monkeypatch, terminal_id='m1', auth_type='jwt', **kwargs):
     setup(monkeypatch)
-    headers = await gateway.build_terminal_tool_gateway_seed_headers(request(auth_type), USER, terminal_id)
+    headers = await gateway.build_terminal_tool_gateway_seed_headers(request(auth_type), USER, terminal_id, {}, MACHINE)
     setup(monkeypatch, **kwargs)
     req = request()
     req.headers = {'authorization': 'Bearer ' + headers[gateway.GATEWAY_TOKEN_HEADER]}

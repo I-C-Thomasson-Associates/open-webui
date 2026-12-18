@@ -626,9 +626,7 @@ async def _proxy_machine(server_id, path, request, user, *, context, browser_aut
     content_type = request.headers.get('content-type')
     if content_type:
         headers['Content-Type'] = content_type
-    # shortcut: a gateway token already issued stays valid until TOKEN_TTL_SECONDS (4h) if access is turned off later, upgrade if immediate revocation is needed.
-    if (connection.get('config') or {}).get('open_webui_access', False):
-        headers.update(await build_terminal_tool_gateway_seed_headers(request, user, server_id, {'chat_id': session_id or ''}))
+    headers.update(await build_terminal_tool_gateway_seed_headers(request, user, server_id, {'chat_id': session_id or ''}, connection))
 
     # Tether, SSH and local machines are reached only through get_machine_client below.
     if request.method == 'POST' and safe_path == 'files/upload-stream' and base_url.startswith(('http://', 'https://')):
