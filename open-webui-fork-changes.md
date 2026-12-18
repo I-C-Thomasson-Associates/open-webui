@@ -6,6 +6,17 @@
 
 The `jp_dev` and `prod` branches are based on Open WebUI with custom modifications for ICT / Salas O'Brien deployment.
 
+### Upstream 0.14.3 integration — local validation (pre-publication)
+
+**Pre-publication snapshot; not committed, published or deployed.**
+
+- Original fork `jp_dev` = `origin/jp_dev`: `1c2d54689b`. Prior upstream `v0.14.2`: `e18db2e4ba`. Official lightweight `v0.14.3`: `dd63cdd5ee1124ca10ac73bdea8fae7744dc5be5` (matches `git ls-remote https://github.com/open-webui/open-webui`; no signature check). 40 upstream commits.
+- Candidate `integrate-v0.14.3`: `git merge --no-commit --no-ff v0.14.3`. No conflicts; 8 files auto-merged on both sides (`main.py`, `routers/machines.py`, `utils/middleware.py`, `utils/subagents.py`, `Chat.svelte`, `MessageInput.svelte`, `ResponseMessage.svelte`, `Tabs.svelte`), reviewed: both intents kept. One Alembic head (`a8c3e5f2d917`, unchanged).
+- **Upgrade warning (upstream):** unlisted security fixes. Non-browser sign-ins are no longer renewable and end with their access token (15m); voice calls on such sessions end then too (item 34). CORS sends credentials only for explicit `CORS_ALLOW_ORIGIN` origins.
+- Checks: `backend/open_webui/ext` **280 passed**. Root `test/`: 57 passed / 25 failed, the same 25 as `jp_dev`. Ruff F821/F811/F823/F401 on the auto-merged backend files: same findings as `v0.14.3`. Vitest **160 passed / 12 files**; production Vite build passed. `package.json`/lock: version bump only. Sub Agent tool (`../sobe-ai-tools`, `63ad27c`): **83 passed**, no change needed. Orchestrator (`dev` `e7f8df0`) and runtime (`dev` `1baa99e`): source audit, compatible, no rebuild needed.
+- Item 11 (fixed in this candidate): gateway tokens now record the login (`session_stamp`, `sid`) and each use re-checks it plus the machine's `enabled` and Open WebUI Access, like upstream's tunnel (#36724) and view links (#36745). Disabling the machine, turning off access (or Tether, for tether machines), deleting the machine, signing out or a revoked session ends the token on its next use, not after 4h. Template IDs map to their base connection. A per-tether-device check is a `shortcut:` until token seeding stores the instance user. Tokens issued before the upgrade lack the stamp and are rejected; machines get a fresh one on their next call. `ext/test_terminal_tool_gateway_auth.py`.
+- Not run: browser UI checks, Docker build, svelte-check, deployment.
+
 ### Upstream 0.14.2 integration — local validation (pre-publication)
 
 **Pre-publication snapshot; not committed, published or deployed.**
