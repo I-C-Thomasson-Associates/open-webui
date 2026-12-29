@@ -74,6 +74,7 @@ export class RealtimeCall {
 	muted = false;
 	speaking = false;
 	playbackActive = false;
+	private underruns = 0;
 	userSpeaking = false;
 	working = false;
 	approval = false;
@@ -126,6 +127,7 @@ export class RealtimeCall {
 		this.options.change();
 		const session = ++this.session;
 		this.callId = uuidv4();
+		this.underruns = 0;
 		try {
 			const context = this.options.context();
 			this.token = token;
@@ -222,6 +224,9 @@ export class RealtimeCall {
 		} else if (data.type === 'playback') {
 			// Ignore reports queued before an interruption cleared the audio.
 			if ((data.clearId ?? 0) < this.clearId) return;
+			if (data.underruns > this.underruns)
+				console.warn('[realtime] playback underrun', data.underruns);
+			this.underruns = data.underruns;
 			const playbackActive = !!data.playbackActive;
 			const playbackChanged = this.playbackActive !== playbackActive;
 			this.playbackActive = playbackActive;

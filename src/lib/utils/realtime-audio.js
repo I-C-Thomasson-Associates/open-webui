@@ -10,6 +10,9 @@ class RealtimeAudioProcessor extends AudioWorkletProcessor {
 		this.queued = 0;
 		this.received = 0;
 		this.playing = false;
+		this.rebuffer = false;
+		this.underruns = 0;
+		this.lastResponseId = '';
 		this.paused = false;
 		this.rendered = new Map();
 		this.ended = new Set();
@@ -32,6 +35,7 @@ class RealtimeAudioProcessor extends AudioWorkletProcessor {
 				this.queued += data.samples.length;
 			} else if (data.type === 'done') {
 				this.ended.add(data.response_id);
+				if (data.response_id === this.lastResponseId) this.rebuffer = false;
 			} else if (data.type === 'clear') {
 				this.clearId = data.id;
 				this.playbackSamples = this.outputEnergy = 0;
@@ -43,6 +47,7 @@ class RealtimeAudioProcessor extends AudioWorkletProcessor {
 				this.queue = [];
 				this.queued = 0;
 				this.playing = false;
+				this.rebuffer = false;
 				this.rendered.clear();
 				this.ended.clear();
 			}
@@ -68,19 +73,29 @@ class RealtimeAudioProcessor extends AudioWorkletProcessor {
 			}
 		}
 		const output = outputs[0][0];
-		if (!this.playing && (this.queued >= 1920 || this.ended.has(this.queue[0]?.response_id))) {
+		let fadeIn = false;
+		if (
+			!this.playing &&
+			!this.paused &&
+			(this.queued >= (this.rebuffer ? 4800 : 1920) || this.ended.has(this.queue[0]?.response_id))
+		) {
 			this.playing = true;
+			this.rebuffer = false;
+			fadeIn = true;
 		}
-		if (this.playing && !this.paused) {
+		if (this.playing) {
+			// Pausing plays out one short fade instead of hard-cutting.
+			const limit = this.paused ? Math.min(48, output.length) : output.length;
 			let offset = 0;
-			while (offset < output.length && this.queue.length) {
+			while (offset < limit && this.queue.length) {
 				const chunk = this.queue[0];
-				const count = Math.min(output.length - offset, chunk.samples.length - chunk.offset);
+				const count = Math.min(limit - offset, chunk.samples.length - chunk.offset);
 				output.set(chunk.samples.subarray(chunk.offset, chunk.offset + count), offset);
 				offset += count;
 				chunk.offset += count;
 				this.queued -= count;
 				this.playbackSamples += count;
+				this.lastResponseId = chunk.response_id;
 				const key = `${chunk.item_id}:${chunk.content_index}`;
 				const position = this.rendered.get(key) ?? {
 					response_id: chunk.response_id,
@@ -92,7 +107,16 @@ class RealtimeAudioProcessor extends AudioWorkletProcessor {
 				this.rendered.set(key, position);
 				if (chunk.offset === chunk.samples.length) this.queue.shift();
 			}
-			if (!this.queued) this.playing = false;
+			const fade = Math.min(48, offset);
+			if (fadeIn) for (let i = 0; i < fade; i++) output[i] *= i / fade;
+			if (this.paused || !this.queued) {
+				for (let i = 0; i < fade; i++) output[offset - 1 - i] *= i / fade;
+				this.playing = false;
+				if (!this.paused && !this.ended.has(this.lastResponseId)) {
+					this.underruns++;
+					this.rebuffer = true;
+				}
+			}
 		}
 		for (let i = 0; i < output.length; i++) {
 			const sample = this.enabled ? (input?.[i] ?? 0) : 0;
@@ -106,6 +130,7 @@ class RealtimeAudioProcessor extends AudioWorkletProcessor {
 				clearId: this.clearId,
 				playbackActive: this.playbackSamples > 0,
 				queued: this.queued,
+				underruns: this.underruns,
 				received: this.received,
 				inputLevel: Math.sqrt(this.inputEnergy / this.levelSamples),
 				outputLevel: Math.sqrt(this.outputEnergy / this.levelSamples)
